@@ -1,5 +1,5 @@
 # ╔══════════════════════════════════════════════════════════════════════════════╗
-# ║  VoiceCare PHC — Colab GPU API                                               ║
+# ║  LungLens — Colab GPU Voice API (Whisper + IndicTrans2 + gTTS)               ║
 # ║  Paste each ## CELL block as a separate cell in a new Colab notebook.        ║
 # ║  Runtime → Change runtime type → T4 GPU  before running.                    ║
 # ╚══════════════════════════════════════════════════════════════════════════════╝
@@ -154,7 +154,7 @@ CORS(app)
 def health():
     return jsonify({
         "status": "healthy",
-        "service": "VoiceCare-Colab-API",
+        "service": "LungLens-Colab-API",
         "device": DEVICE,
         "supported_languages": list(LANG_MAP.keys()),
     })
@@ -212,7 +212,7 @@ def translate_text():
     try:
         body      = request.get_json(force=True)
         text      = body.get("text", "")
-        lang      = body.get("src_language", "Telugu")
+        lang      = body.get("src_language") or body.get("target_language") or "Telugu"
         direction = body.get("direction", "to_english")
 
         if not text:
@@ -222,8 +222,25 @@ def translate_text():
                   if direction == "to_english"
                   else translate_en_to_indic(text, lang))
 
-        return jsonify({"success": True, "result": result, "direction": direction})
+        return jsonify({"success": True, "translated_text": result, "result": result, "direction": direction})
 
+    except Exception as exc:
+        return jsonify({"success": False, "error": str(exc)}), 500
+
+
+# ── POST /tts ─────────────────────────────────────────────────────────────────
+# JSON: { "text": "...", "language": "Telugu" }
+@app.post("/tts")
+def text_to_speech_route():
+    try:
+        body = request.get_json(force=True)
+        text = body.get("text", "").strip()
+        language = body.get("language", "English")
+        if not text:
+            return jsonify({"success": False, "error": "Empty text"}), 400
+        bcp47 = get_bcp47(language)
+        audio_b64 = tts_to_b64(text, lang_code=bcp47)
+        return jsonify({"success": True, "audio_b64": audio_b64, "language": language})
     except Exception as exc:
         return jsonify({"success": False, "error": str(exc)}), 500
 """
@@ -232,19 +249,22 @@ def translate_text():
 ## CELL 7  —  Start ngrok tunnel + Flask  ← RUN THIS LAST, keep it running
 # ─────────────────────────────────────────────────────────────────────────────
 """
+import os
 from pyngrok import ngrok, conf
 
 # ┌──────────────────────────────────────────────────────────────────────────┐
-# │  1. Get a free authtoken at https://dashboard.ngrok.com                  │
-# │  2. Paste it below, replacing PASTE_YOUR_NGROK_TOKEN_HERE                │
+# │  Set NGROK_AUTH_TOKEN in Colab Secrets / environment:                     │
+# │    import os; os.environ["NGROK_AUTH_TOKEN"] = "<your-ngrok-token>"      │
 # └──────────────────────────────────────────────────────────────────────────┘
-NGROK_TOKEN = "PASTE_YOUR_NGROK_TOKEN_HERE"
+NGROK_TOKEN = os.environ.get("NGROK_AUTH_TOKEN", "")
+if not NGROK_TOKEN:
+    raise RuntimeError("NGROK_AUTH_TOKEN environment variable is required")
 
 conf.get_default().auth_token = NGROK_TOKEN
 public_url = ngrok.connect(5000).public_url
 
 print("=" * 60)
-print("  VoiceCare Colab API is LIVE")
+print("  LungLens Colab API is LIVE")
 print(f"  URL  : {public_url}")
 print(f"  Check: {public_url}/health")
 print("=" * 60)

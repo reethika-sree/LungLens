@@ -1,10 +1,7 @@
 """
-VoiceCare PHC - ASHA Worker API
-Reads real patient users and records from MongoDB.
-All patients get DOTS activated with realistic randomised data.
+LungLens - ASHA Worker API
+Reads and writes real patient users, records, DOTS check-ins, visits, and vitals from MongoDB.
 """
-import hashlib
-import random
 import uuid
 from datetime import date, datetime, timedelta
 from typing import Optional
@@ -13,10 +10,12 @@ from pydantic import BaseModel
 
 from app.api.auth import require_role, require_any_role
 from app.db.database import users_col, patient_records_col, dots_checkins_col, asha_visits_col
+from app.agents.asha_agent import DOTSAgent
 
 router = APIRouter()
 require_asha = require_role("asha")
 require_asha_or_admin = require_any_role("asha", "admin")
+_dots_agent = DOTSAgent()
 
 
 class ReminderRequest(BaseModel):
@@ -37,26 +36,18 @@ class VitalsUpdateRequest(BaseModel):
     weight: Optional[str] = None
 
 
-def _rng_for(uid: str) -> random.Random:
-    """Deterministic RNG seeded by user ID — same user always gets same fake data."""
-    seed = int(hashlib.md5(uid.encode()).hexdigest(), 16) % (2 ** 32)
-    return random.Random(seed)
-
-
 @router.get("/asha/patients")
 async def get_asha_patients(current_user: dict = Depends(require_asha)):
-    """ASHA worker patient list — real users with DOTS activated + randomised vitals."""
+    """ASHA worker patient list — real persisted users, records, check-ins, and vitals (no fake random data)."""
     patient_users = await users_col().find({"role": "patient"}).to_list(length=200)
 
-    today_str = date.today().isoformat()
+    today = date.today()
+    today_str = today.isoformat()
+    week_dates = [(today - timedelta(days=offset)).isoformat() for offset in range(6, -1, -1)]
     result = []
-
-    temps_pool = ["97.8°F", "98.2°F", "98.4°F", "98.6°F", "99.0°F", "99.2°F", "99.5°F"]
-    villages   = ["Chittoor Urban", "Kuppam Block", "Tirupati Rural", "Madanapalle", "Punganur", "Nagari", "Palamaner"]
 
     for u in patient_users:
         uid = u.get("user_id") or str(u["_id"])
-        rng = _rng_for(uid)
 
         # Latest patient screening record
         record = await patient_records_col().find_one(
@@ -64,77 +55,66 @@ async def get_asha_patients(current_user: dict = Depends(require_asha)):
             sort=[("created_at", -1)],
         )
 
-        # Today's real DOTS check-in (if logged)
-        checkin = await dots_checkins_col().find_one(
-            {"patient_user_id": uid, "date": today_str}
-        )
+        # Real DOTS check-in history from DB
+        checkins = await dots_checkins_col().find(
+            {"patient_user_id": uid},
+            sort=[("date", -1)],
+        ).to_list(length=60)
+        checkin_by_date = {c.get("date"): bool(c.get("taken")) for c in checkins if c.get("date")}
 
-        # ── DOTS randomised defaults (activated for everyone) ──────────────
-        dots_month         = u.get("dots_month")         or rng.randint(1, 6)
-        dots_day           = u.get("dots_day")           or rng.randint(1, dots_month * 28)
-        adherence_pct      = u.get("adherence_pct")      or rng.randint(55, 99)
-        missed_last_7      = u.get("missed_last_7")      or rng.randint(0, 3)
-        consecutive_missed = u.get("consecutive_missed") or rng.randint(0, 2)
+        today_checkin = checkin_by_date.get(today_str)
+        stats = _dots_agent.compute_adherence_stats(checkins)
 
-        # today_taken: use real checkin if present, else random (75% chance taken)
-        if checkin:
-            today_taken_flag = bool(checkin.get("taken"))
-        else:
-            today_taken_flag = rng.random() > 0.25
+        dots_active = bool(u.get("dots_active", True))
+        dots_month = u.get("dots_month") or 1
+        dots_day = u.get("dots_day") or max(1, len(checkins))
+        adherence_pct = stats["pct"] if checkins else u.get("adherence_pct", 0)
+        missed_last_7 = sum(1 for d_str in week_dates if checkin_by_date.get(d_str) is False)
+        consecutive_missed = stats["consecutive_missed"] if checkins else u.get("consecutive_missed", 0)
+        week_history = [checkin_by_date.get(d_str, None) for d_str in week_dates]
 
-        # last_checkin date
-        last_checkin_raw = u.get("last_checkin")
-        if not last_checkin_raw:
-            offset = rng.randint(0, 3)
-            last_checkin_raw = (date.today() - timedelta(days=offset)).isoformat()
-
-        # vitals
-        bps_sys = rng.randint(110, 150)
-        bps_dia = rng.randint(70, 95)
-        weight  = f"{rng.randint(45, 85)} kg"
-        temp    = rng.choice(temps_pool)
-
-        risk_level = (record.get("tb_risk_level") if record else None) or rng.choice(["low", "medium", "high"])
+        last_checkin_raw = (checkins[0].get("date") if checkins else None) or u.get("last_checkin")
+        risk_level = (record.get("tb_risk_level") if record else None) or None
         risk_score = (record.get("tb_risk_score") if record and record.get("tb_risk_score") is not None else None)
-        if risk_score is None:
-            risk_score = rng.randint(10, 85)
 
         result.append({
-            "patient_id":          uid,
-            "full_name":           u.get("full_name", "Unknown"),
-            "age":                 u.get("age")    or rng.randint(20, 70),
-            "sex":                 u.get("sex")    or rng.choice(["M", "F"]),
-            "village":             u.get("village") or rng.choice(villages),
-            "phone":               u.get("phone", ""),
-            "language":            (record.get("language") if record else None) or u.get("preferred_language") or "English",
-            "tb_risk_level":       risk_level,
-            "tb_risk_score":       risk_score,
-            "dots_active":         True,           # all patients active
-            "dots_day":            dots_day,
-            "dots_month":          dots_month,
-            "last_checkin":        last_checkin_raw,
-            "adherence_pct":       adherence_pct,
-            "today_taken":         today_taken_flag,
-            "checkin_logged_today": bool(checkin),
-            "missed_last_7":       missed_last_7,
-            "consecutive_missed":  consecutive_missed,
-            "screening_due":       record is None or record.get("status") == "pending",
+            "patient_id":           uid,
+            "full_name":            u.get("full_name", "Unknown"),
+            "age":                  u.get("age"),
+            "sex":                  u.get("sex"),
+            "village":              u.get("village") or (record.get("village") if record else None) or "Unassigned",
+            "phone":                u.get("phone", ""),
+            "language":             (record.get("language") if record else None) or u.get("preferred_language") or "English",
+            "tb_risk_level":        risk_level,
+            "tb_risk_score":        risk_score,
+            "dots_active":          dots_active,
+            "dots_day":             dots_day,
+            "dots_month":           dots_month,
+            "last_checkin":         last_checkin_raw,
+            "adherence_pct":        adherence_pct,
+            "today_taken":          bool(today_checkin) if today_checkin is not None else False,
+            "checkin_logged_today": today_str in checkin_by_date,
+            "missed_last_7":        missed_last_7,
+            "consecutive_missed":   consecutive_missed,
+            "week_history":         week_history,
+            "screening_due":        record is None or record.get("status") != "prediction_complete",
             "health": {
-                "temperature": u.get("temperature", temp),
-                "bp":          u.get("bp",          f"{bps_sys}/{bps_dia} mmHg"),
-                "weight":      u.get("weight",      weight),
-                "lastVisit":   last_checkin_raw,
+                "temperature": u.get("temperature") or "Not recorded",
+                "bp":          u.get("bp") or "Not recorded",
+                "weight":      u.get("weight") or "Not recorded",
+                "lastVisit":   last_checkin_raw or "No visits yet",
             },
         })
 
-    checked_today = sum(1 for p in result if p["today_taken"])
-    missed_today  = sum(1 for p in result if not p["today_taken"])
+    dots_list = [p for p in result if p["dots_active"]]
+    checked_today = sum(1 for p in dots_list if p["checkin_logged_today"] and p["today_taken"])
+    missed_today = sum(1 for p in dots_list if p["checkin_logged_today"] and not p["today_taken"])
 
     return {
         "patients": result,
         "summary": {
             "total":            len(result),
-            "dots_active":      len(result),   # all active now
+            "dots_active":      len(dots_list),
             "checked_today":    checked_today,
             "missed_yesterday": missed_today,
         },
@@ -210,7 +190,7 @@ async def dots_checkin(
 
 @router.post("/asha/register")
 async def register_patient(data: dict, current_user: dict = Depends(require_asha)):
-    """Register a village patient in MongoDB and notify PHC queue."""
+    """Register a village patient in MongoDB and notify clinical queue."""
     full_name = (data.get("full_name") or "").strip()
     if not full_name:
         raise HTTPException(status_code=422, detail="Patient full_name is required")
@@ -292,7 +272,7 @@ async def register_patient(data: dict, current_user: dict = Depends(require_asha
     return {
         "success":    True,
         "patient_id": patient_id,
-        "message":    f"{full_name} registered successfully. PHC notified.",
+        "message":    f"{full_name} registered successfully. Clinic notified.",
         "ticket":     ticket,
     }
 
@@ -397,13 +377,26 @@ async def send_dots_reminder(
     }
     reminder_msg = templates.get(lang, templates["English"])
 
+    from app.services.notifications import dispatch_notification
+
+    user = await users_col().find_one({"user_id": patient_id})
+    phone = (user.get("phone") if user else "") or ""
+    notif = await dispatch_notification(
+        recipient_phone=phone,
+        message_text=reminder_msg,
+        channel="whatsapp",
+        patient_id=patient_id,
+        language=lang,
+        category="dots_reminder",
+    )
+
     try:
         await asha_visits_col().insert_one({
             "patient_user_id": patient_id,
             "type": "AI_REMINDER",
             "date": date.today().isoformat(),
-            "notes": f"Automated DOTS reminder sent for Day {day} ({lang})",
-            "status": "sent",
+            "notes": f"Automated DOTS reminder ({notif['status']}) for Day {day} ({lang})",
+            "status": notif["status"],
             "dispatched_by": current_user.get("user_id", "asha"),
             "dispatched_at": now,
         })
@@ -413,9 +406,11 @@ async def send_dots_reminder(
     return {
         "success": True,
         "patient_id": patient_id,
-        "message": f"AI DOTS reminder sent for Day {day} ({lang})",
+        "message": f"AI DOTS reminder {notif['status']} for Day {day} ({lang})",
         "reminder_text": reminder_msg,
         "channel": "WhatsApp / SMS",
+        "delivery_status": notif["status"],
+        "provider_sid": notif.get("provider_sid"),
         "dispatched_at": now.isoformat(),
     }
 

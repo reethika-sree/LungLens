@@ -1,5 +1,5 @@
 """
-VoiceCare PHC — Voice API router
+LungLens — Voice API router
 File: backend/app/api/voice.py
 
 Register in backend/app/main.py:
@@ -19,7 +19,7 @@ from app.core.config import get_settings
 
 router    = APIRouter()
 _settings = get_settings()
-logger    = logging.getLogger("voicecare.voice")
+logger    = logging.getLogger("lunglens.voice")
 
 # Shared async HTTP client — long timeout because GPU inference can be slow
 _client = httpx.AsyncClient(timeout=120.0)
@@ -113,17 +113,19 @@ async def voice_process(
 
     data = resp.json()
 
-    # Normalize: ensure the frontend always gets { success: true, ... }
-    # regardless of whether the Colab API includes a "success" field.
-    if isinstance(data, dict) and "success" not in data:
+    if not isinstance(data, dict):
+        data = {}
+    if "success" not in data:
         data["success"] = True
 
-    # Ensure required transcript fields are always present (even if empty strings)
-    data.setdefault("local_transcript",   "")
-    data.setdefault("english_transcript", "")
-    data.setdefault("local_audio_b64",    "")
-    data.setdefault("english_audio_b64",  "")
-    data.setdefault("language",           language)
+    # Normalize keys across both Colab script schemas (local_transcript / local_text)
+    local_tx = data.get("local_transcript") or data.get("local_text") or ""
+    en_tx = data.get("english_transcript") or data.get("english_text") or ""
+    data["local_transcript"] = local_tx
+    data["english_transcript"] = en_tx
+    data.setdefault("local_audio_b64", "")
+    data.setdefault("english_audio_b64", "")
+    data.setdefault("language", language)
 
     logger.info(
         "voice_process: returning — local_transcript=%r, english_transcript=%r, "
@@ -162,4 +164,11 @@ async def voice_translate(body: TranslateRequest):
             detail=f"Colab API error {resp.status_code}: {resp.text}",
         )
 
-    return resp.json()
+    res_json = resp.json() if isinstance(resp.json(), dict) else {"result": resp.text}
+    translated = res_json.get("translated_text") or res_json.get("result") or ""
+    return {
+        "success": res_json.get("success", True),
+        "translated_text": translated,
+        "result": translated,
+        "direction": body.direction,
+    }

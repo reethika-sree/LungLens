@@ -1,5 +1,5 @@
 """
-VoiceCare PHC - Main FastAPI Application
+LungLens - Main FastAPI Application
 """
 import logging
 import logging.config
@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 
 from app.core.config import get_settings
 from app.db.database import connect_db, close_db, is_db_connected
-from app.api import auth, patient, doctor, admin, test_rbac, asha, voice, chat, l2
+from app.api import auth, patient, doctor, admin, test_rbac, asha, voice, chat, l2, integrations
 
 settings = get_settings()
 
@@ -24,7 +24,7 @@ logging.basicConfig(
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
 logging.getLogger("multipart").setLevel(logging.WARNING)
-logging.getLogger("voicecare").setLevel(logging.INFO)
+logging.getLogger("lunglens").setLevel(logging.INFO)
 
 
 @asynccontextmanager
@@ -49,14 +49,12 @@ app = FastAPI(
 # FastAPI proxies voice requests to the Colab/ngrok endpoint server-side,
 # so the browser never touches ngrok and CORS on ngrok is irrelevant.
 _CORS_ORIGINS = [
-    "http://localhost:5173",   # Vite dev server
+    "http://localhost:5000",   # Vite dev server (Unified LungLens Portal incl. L2 TB Detection)
     "http://localhost:3000",
     "http://localhost:4173",   # Vite preview
-    "http://127.0.0.1:5173",
+    "http://127.0.0.1:5000",
     "http://127.0.0.1:3000",
     "http://127.0.0.1:8000",
-    "http://127.0.0.1:5174",
-    "http://localhost:5174",
 ]
 
 # Also read CORS_ORIGINS from env (comma-separated) for prod deploys
@@ -84,14 +82,21 @@ app.include_router(test_rbac.router,prefix=f"{settings.API_V1_PREFIX}",      tag
 app.include_router(voice.router,    prefix=f"{settings.API_V1_PREFIX}",      tags=["Voice"])
 app.include_router(chat.router,     prefix=f"{settings.API_V1_PREFIX}",      tags=["Chat"])
 app.include_router(l2.router,       prefix=f"{settings.API_V1_PREFIX}/l2",   tags=["L2 TB Detection"])
+app.include_router(integrations.router, prefix=f"{settings.API_V1_PREFIX}",  tags=["Integrations · Blockchain · ABDM · Twilio · Cough Audio"])
 
 
 @app.get("/health")
 async def health_check():
+    from app.agents.asha_agent import _ml_loaded, get_rag_status
+    db_ok = is_db_connected()
     return {
         "status": "healthy",
         "service": settings.APP_NAME,
         "version": "3.0.0",
-        "database": "connected" if is_db_connected() else "offline",
+        "database": "connected" if db_ok else "in_memory_fallback",
+        "db_connected": db_ok,
+        "ml_loaded": _ml_loaded,
+        "rag": get_rag_status(),
+        "voice_configured": bool(settings.VOICE_API_URL.strip()),
         "roles": ["patient", "doctor", "admin", "asha"],
     }

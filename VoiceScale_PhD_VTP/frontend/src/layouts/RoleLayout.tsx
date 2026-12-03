@@ -69,7 +69,7 @@ const ROLE_NAV: Record<string, { section: string; items: NavItem[] }[]> = {
 
 const ROLE_META: Record<string, { label: string; color: string; icon: string; bg: string }> = {
   patient: { label: 'Patient Portal', color: 'var(--teal)', icon: 'bi-person-fill', bg: 'rgba(0,232,181,0.1)' },
-  doctor:  { label: 'PHC Doctor',    color: 'var(--purple)', icon: 'bi-heart-pulse-fill', bg: 'rgba(184,164,255,0.1)' },
+  doctor:  { label: 'Doctor',         color: 'var(--purple)', icon: 'bi-heart-pulse-fill', bg: 'rgba(184,164,255,0.1)' },
   admin:   { label: 'Admin (NHM)',   color: 'var(--amber)',  icon: 'bi-shield-check', bg: 'rgba(247,187,74,0.1)' },
   asha:    { label: 'ASHA Worker',   color: 'var(--blue)',   icon: 'bi-house-fill', bg: 'rgba(110,184,255,0.1)' },
 };

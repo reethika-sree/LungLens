@@ -1,8 +1,14 @@
 import { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { ThemeToggleBtn } from '../../contexts/ThemeContext';
 import './Auth.css';
+
+const PORTAL_ROLE_CONFIG: Record<string, { label: string; placeholder: string }> = {
+  doctor: { label: 'Doctor',      placeholder: 'doctor@lunglens.in' },
+  asha:   { label: 'ASHA Worker', placeholder: 'asha@lunglens.in' },
+  admin:  { label: 'Admin',       placeholder: 'admin@lunglens.in' },
+};
 
 export default function LoginPage() {
   const [email, setEmail]       = useState('');
@@ -11,6 +17,9 @@ export default function LoginPage() {
   const [error, setError]       = useState('');
   const { login, user } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const portalRole = (searchParams.get('role') || '').toLowerCase();
+  const roleCfg = PORTAL_ROLE_CONFIG[portalRole] || { label: 'Staff', placeholder: 'you@lunglens.in' };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -34,9 +43,9 @@ export default function LoginPage() {
     <div className="auth-page">
       <div className="auth-left">
         <div style={{ marginBottom: 28 }}>
-          <div className="auth-brand-title">AI Triage for<br /><span>India's PHCs</span></div>
+          <div className="auth-brand-title">AI Triage for<br /><span>LungLens</span></div>
         </div>
-        <p className="auth-brand-sub">Voice-first symptom intake, XGBoost TB risk scoring, and smart queue prioritisation for Primary Health Centres.</p>
+        <p className="auth-brand-sub">Voice-first symptom intake, TB risk scoring, and smart queue prioritisation for LungLens healthcare portals.</p>
         <div className="auth-feature-list">
           {[
             { icon: 'bi-mic-fill',              label: 'Voice intake in 12 languages' },
@@ -60,7 +69,7 @@ export default function LoginPage() {
             <span className="auth-logo-text" style={{ color: 'var(--text)' }}>Lung<span>Lens</span></span>
           </div>
           <div className="auth-title">Welcome back</div>
-          <div className="auth-subtitle">Sign in to access your LungLens portal</div>
+          <div className="auth-subtitle">Sign in to access your LungLens {roleCfg.label} portal</div>
 
           {error && <div className="auth-error"><i className="bi-exclamation-circle-fill" /> {error}</div>}
 
@@ -69,7 +78,7 @@ export default function LoginPage() {
               <label>Email address</label>
               <div className="auth-input-wrap">
                 <i className="bi-envelope-fill auth-icon" />
-                <input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="doctor@phc.gov.in" autoFocus />
+                <input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder={roleCfg.placeholder} autoFocus />
               </div>
             </div>
             <div className="auth-field">
@@ -86,7 +95,6 @@ export default function LoginPage() {
             </button>
           </form>
 
-          <div className="auth-demo-hint"><i className="bi-info-circle" /> Demo: register any email &amp; password, then sign in</div>
           <div className="auth-switch">Don't have an account?{' '}<Link to="/signup" className="auth-switch-btn">Sign up free</Link></div>
           <div className="auth-switch" style={{ marginTop: 8 }}><Link to="/" className="auth-switch-btn"><i className="bi-house-fill" /> Back to Landing Page</Link></div>
         </div>

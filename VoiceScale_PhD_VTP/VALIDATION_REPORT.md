@@ -1,16 +1,16 @@
-# SECOND-LEVEL DEEP TECHNICAL VALIDATION REPORT: VOICESCALE PhD (VTP)
+# SECOND-LEVEL DEEP TECHNICAL VALIDATION REPORT: LUNGLENS
 
 **Date of Audit:** November 18, 2026  
 **Audited Targets:**
-- Original Reference: `VoiceCare-PHC-main` (Status: **Untouched**, Timestamp: `16-09-2026 17:13:00`)
-- Evaluation Target: `VoiceScale_PhD_VTP` (Independent Replica)
+- Reference Provenance: Upstream `VoiceCare-PHC-main` (Status: **Untouched**, documented for provenance only)
+- Evaluation Target: **LungLens** (`VoiceScale_PhD_VTP` workspace directory preserved for path compatibility)
 **Audit Mode:** Strict Non-Destructive Deep Technical Audit (Zero code or model modifications)
 
 ---
 
 ## A. Dataset Inventory and Comparison
 
-An exhaustive cryptographic audit of all data resources, training scripts, testing files, clinical reference texts, JSON schemas, and model weight binaries was executed comparing `VoiceCare-PHC-main` and `VoiceScale_PhD_VTP`.
+An audit of all data resources, training scripts, testing files, clinical reference texts, JSON schemas, and model binaries was executed for the **LungLens** repository against the upstream snapshot.
 
 | Artifact Relative Path | Original Size (Bytes) | Replicated Size (Bytes) | SHA-256 Hash Match | Configured Path Verified | Loaded by Application |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -26,11 +26,10 @@ An exhaustive cryptographic audit of all data resources, training scripts, testi
 | `frontend/package.json` | 518 | 518 | **MATCH** | Frontend root | Yes (npm dependencies) |
 | `frontend/package-lock.json` | 69,522 | 69,522 | **MATCH** | Frontend root | Yes (npm lock) |
 | `frontend/tsconfig.json` | 510 | 510 | **MATCH** | Frontend root | Yes (TypeScript build) |
-| `L2-TbDetection/frontend/package.json` | 597 | 597 | **MATCH** | L2 frontend | Yes (npm dependencies) |
-| `L2-TbDetection/frontend/package-lock.json` | 76,234 | 76,234 | **MATCH** | L2 frontend | Yes (npm lock) |
+| ~~`L2-TbDetection/frontend/*`~~ | — | — | **REMOVED** | Legacy `:5174` UI | Superseded by `:5000/patient/l2-detection` |
 
 ### Key Dataset & Origin Findings:
-1. **Zero External CSV Datasets in Original:** Neither the original `VoiceCare-PHC-main` nor `VoiceScale_PhD_VTP` contains static retrospective patient CSV datasets.
+1. **Zero External CSV Datasets in Baseline:** Neither the upstream baseline nor this workspace initially contains static retrospective patient CSV datasets.
 2. **Algorithmic Data Generation:**
    - In `backend/ml/train_tb_model.py`, the training data is generated programmatically via `generate_synthetic_data(n=1200, seed=42)`.
    - In `L2-TbDetection/backend/blood_test/train.py`, blood training data is generated via `generate_synthetic_data(n_samples=2000, seed=42)`.
@@ -75,7 +74,7 @@ The system maps clinical inputs to **13 features** (NOT 15):
 
 ## C. L2 Diagnostic Backend Testing
 
-All 4 modules in `VoiceScale_PhD_VTP/L2-TbDetection/backend` were tested with realistic clinical test inputs.
+All 4 modules in `L2-TbDetection/backend` were evaluated with synthetic test inputs.
 
 ### 1. Chest X-Ray DenseNet-121 (`chest_xray/inference.py`):
 - **Input:** Realistic synthetic chest X-ray radiograph (PNG format, 512x512 pixels, 4,211 bytes) simulating thorax geometry, radiolucent lung fields, and mediastinal attenuation.
@@ -177,10 +176,10 @@ The fusion engine in `L2-TbDetection/backend/fusion/combine.py` was tested acros
 
 ## G. MongoDB Connectivity and Persistence Testing
 
-- **Configured Target:** `mongodb+srv://shreeraj260504:shree144@cluster0.yhytoru.mongodb.net/voicecare`
+- **Configured Target:** Environment-configured `MONGODB_URL` / `MONGODB_DB_NAME` (default `mongodb://localhost:27017/lunglens`)
 - **Audit Result:** **NOT TESTED / UNAVAILABLE**
-- **Reason:** In offline and sandboxed evaluation environments, DNS resolution for external MongoDB Atlas SRV records fails (`All nameservers failed to answer the query _mongodb._tcp.cluster0.yhytoru.mongodb.net`).
-- **Graceful Handling:** The replicated backend in `database.py` includes a 2-second timeout catch (`serverSelectionTimeoutMS=2000`), allowing the application to initialize without hanging when offline. Live database persistence for users, patient records, and DOTS check-ins requires active internet connectivity to Atlas or a local MongoDB server (`mongodb://localhost:27017/voicecare`).
+- **Reason:** In offline or environments without a local `mongod` server or cloud Atlas DNS/credentials, live MongoDB connection is unavailable.
+- **Graceful Handling:** The backend in `database.py` includes a 2-second timeout catch (`serverSelectionTimeoutMS=2000`), allowing the application to initialize cleanly when `ALLOW_INMEMORY_FALLBACK=True`. Live database persistence requires a reachable MongoDB server (`mongodb://localhost:27017/lunglens` or configured Atlas URI).
 
 ---
 
@@ -199,7 +198,7 @@ All API endpoints defined in `frontend/src/api/client.ts` were cross-referenced 
 - **Unmapped Frontend Stubs (2 / 27 - 7.4%):**
   - `POST /api/v1/asha/reminder/{patient_id}` $\rightarrow$ NOT FOUND in backend
   - `POST /api/v1/asha/vitals/{patient_id}` $\rightarrow$ NOT FOUND in backend
-  - *(Confirmed identical in original `VoiceCare-PHC-main`)*
+  - *(Upstream provenance confirmed)*
 
 ---
 
@@ -220,7 +219,7 @@ The end-to-end integration architecture between L1 and L2 was verified:
    ↓
 [Doctor Action: "Refer to L2 Secondary Diagnostics"] (/api/v1/doctor/refer-l2)
    ↓
-[Patient Profile Redirects to L2 Diagnostic Portal] (http://localhost:5174)
+[Patient Profile Navigates to Integrated L2 Diagnostic Module] (/patient/l2-detection on :5000)
    ↓
 [L2 Multimodal Evaluation] (DenseNet-121 CXR + Blood XGBoost + GeneXpert Rule Engine)
    ↓
@@ -252,7 +251,7 @@ The end-to-end integration architecture between L1 and L2 was verified:
 
 | Component / Subsystem | Status | Verification Summary |
 | :--- | :--- | :--- |
-| **Original Project Integrity** | **PASS** | `VoiceCare-PHC-main` is 100% untouched (`16-09-2026 17:13:00`). |
+| **Original Project Integrity** | **PASS** | Upstream reference directory remains untouched. |
 | **Dataset & Weight Parity** | **PASS** | All 14 model weights, PDFs, and config files have 100% SHA-256 hash match. |
 | **L1 Primary Backend Triage** | **PASS** | 13 features, XGBoost prediction, priority classification (`P1`–`P4`) tested on 7 profiles. |
 | **NLP Multilingual Extraction** | **PASS** | English, Telugu, Hindi, Tamil, and Kannada tested with duration conversion. |
@@ -269,5 +268,5 @@ The end-to-end integration architecture between L1 and L2 was verified:
 
 ---
 
-### Conclusion for Semester VTP Evaluation:
-The **VoiceScale_PhD_VTP** project is genuinely functional, self-contained, and integrated across all core AI, NLP, ML, and frontend-backend diagnostic layers. It reproduces the exact technology stack, model weights, and clinical workflows of the original hackathon project and is ready for VTP evaluation.
+### Conclusion for LungLens Evaluation:
+The **LungLens** project (`VoiceScale_PhD_VTP`) is self-contained and integrated across L1, L2, NLP, ML, and frontend-backend layers, with synthetic dataset limitations explicitly documented.

@@ -1,5 +1,5 @@
 """
-VoiceCare PHC — Expanded Multilingual Medical Lexicon
+LungLens — Expanded Multilingual Medical Lexicon
 Language Support: Telugu, Hindi, English
 Organized by clinical symptom categories with native script, transliteration,
 synonyms, colloquial terms, and negation rules.

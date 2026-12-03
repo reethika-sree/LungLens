@@ -1,8 +1,9 @@
-# VoiceScale PhD (VoiceCare-PHC) - VTP Project Replication Report
+# LungLens — Project Replication Report
 
 ## 1. Executive Summary
-- **Original Project:** `VoiceCare-PHC-main` (Status: **Untouched**, Last Modified: `16-09-2026 17:13:00`).
-- **Replicated Project Folder:** `VoiceScale_PhD_VTP` (100% self-contained, independent, and verified).
+- **Official Application Name:** **LungLens**
+- **Reference Snapshot:** External upstream `VoiceCare-PHC-main` (Status: **Untouched**).
+- **Active Project Directory:** `VoiceScale_PhD_VTP` (directory name retained for path compatibility; application branded as **LungLens**).
 - **Domain:** AI-Powered Multilingual Voice & Clinical Tuberculosis (TB) Triage and Diagnostic Multimodal System for Primary Health Centres (PHCs).
 - **Evaluation Target:** Semester VTP Evaluation.
 
@@ -114,7 +115,7 @@ VoiceScale_PhD_VTP/
 ---
 
 ## 5. Verification & Test Results
-- **Original Source Integrity:** Verified `VoiceCare-PHC-main` has zero changes.
+- **Original Source Integrity:** Verified upstream reference remains untouched.
 - **Frontend Build:** Verified via `npm run build`. 117 TypeScript/React modules compiled into `dist/` with 0 errors.
 - **Backend Routing:** 48 FastAPI routes registered across Auth, Patient, Doctor, ASHA, Admin, Voice, and Chat.
 - **Health Endpoint:** Successfully evaluated `/health` $\rightarrow$ `{'status': 'healthy', 'roles': ['patient', 'doctor', 'admin', 'asha']}`.
@@ -131,7 +132,7 @@ VoiceScale_PhD_VTP/
 cd VoiceScale_PhD_VTP/frontend
 npm run dev
 ```
-*Accessible at: `http://localhost:5173`*
+*Accessible at: `http://localhost:5000`*
 
 ### B. Run Primary Backend (FastAPI)
 ```bash

@@ -80,7 +80,7 @@ export default function PatientLoginPage() {
                   type="email"
                   value={email}
                   onChange={e => setEmail(e.target.value)}
-                  placeholder="patient@phc.gov.in"
+                  placeholder="patient@lunglens.in"
                   autoFocus
                   required
                 />
@@ -108,21 +108,10 @@ export default function PatientLoginPage() {
             </button>
           </form>
 
-          <div className="auth-demo-hint">
-            <i className="bi-info-circle" /> Demo Account: <strong>patient@phc.gov.in</strong> / <strong>patient123</strong>
-          </div>
-
           <div className="auth-switch">
             New Patient?{' '}
             <Link to="/patient/signup" className="auth-switch-btn" style={{ fontWeight: 700, color: 'var(--teal)' }}>
               Create Patient Account
-            </Link>
-          </div>
-
-          <div className="auth-switch" style={{ marginTop: 8 }}>
-            Are you a doctor or staff?{' '}
-            <Link to="/login" className="auth-switch-btn">
-              Clinical / Staff Login
             </Link>
           </div>
 

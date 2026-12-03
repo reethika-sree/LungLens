@@ -26,7 +26,7 @@ const NAV_CONFIG: Record<string, { icon: string; label: string; path: string }[]
 };
 
 const ROLE_META: Record<string, { color: string; label: string; icon: string }> = {
-  doctor:  { color: 'var(--purple)', label: 'PHC Doctor',  icon: 'bi-heart-pulse-fill' },
+  doctor:  { color: 'var(--purple)', label: 'Doctor',      icon: 'bi-heart-pulse-fill' },
   patient: { color: 'var(--blue)',   label: 'Patient',     icon: 'bi-person-fill' },
   asha:    { color: 'var(--teal)',   label: 'ASHA Worker', icon: 'bi-house-fill' },
   admin:   { color: 'var(--amber)',  label: 'Admin (NHM)', icon: 'bi-graph-up-arrow' },

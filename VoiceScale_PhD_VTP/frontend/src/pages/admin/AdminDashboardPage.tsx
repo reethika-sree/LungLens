@@ -52,7 +52,7 @@ export default function AdminDashboardPage() {
               National Health Mission — <span>{user?.full_name || 'District Health Officer'}</span>
             </div>
             <div className="dash-hero-sub">
-              District-wide Tuberculosis surveillance, multi-PHC triage oversight, and Ayushman Bharat Digital Mission (ABDM) FHIR R4 interoperability hub.
+              District-wide Tuberculosis surveillance, multi-center triage oversight, and Ayushman Bharat Digital Mission (ABDM) FHIR R4 interoperability hub.
             </div>
           </div>
           <div className="dash-hero-cta">
@@ -81,7 +81,7 @@ export default function AdminDashboardPage() {
             </div>
             <div className="dash-kpi-info">
               <div className="dash-kpi-val">{activePHCs}</div>
-              <div className="dash-kpi-label">Active PHCs in District</div>
+              <div className="dash-kpi-label">Active Centers in District</div>
               <div className="dash-kpi-badge" style={{ color: 'var(--amber)' }}>
                 Chittoor District Cluster
               </div>
@@ -160,7 +160,7 @@ export default function AdminDashboardPage() {
                 <div>
                   <div className="dash-action-title">Geographic TB Heatmap</div>
                   <div className="dash-action-desc">
-                    Track spatial distribution of high-risk cases across PHC blocks (Chittoor, Kuppam, Madanapalle, Tirupati).
+                    Track spatial distribution of high-risk cases across district blocks (Chittoor, Kuppam, Madanapalle, Tirupati).
                   </div>
                 </div>
               </div>
@@ -178,7 +178,7 @@ export default function AdminDashboardPage() {
                 <div>
                   <div className="dash-action-title">User & Role Management</div>
                   <div className="dash-action-desc">
-                    Manage healthcare worker credentials, assign PHC facilities, configure doctor privileges, and view registration audits.
+                    Manage healthcare worker credentials, assign clinic facilities, configure doctor privileges, and view registration audits.
                   </div>
                 </div>
               </div>

@@ -57,7 +57,7 @@ export default function PatientSignupPage() {
           {[
             { icon: 'bi-mic-fill',              label: 'Voice intake in Telugu, Hindi & English' },
             { icon: 'bi-chat-dots-fill',        label: 'Dynamic context-aware AI interview' },
-            { icon: 'bi-ticket-perforated-fill',label: 'Instant PHC clinic queue priority ticket' },
+            { icon: 'bi-ticket-perforated-fill',label: 'Instant LungLens queue priority ticket' },
             { icon: 'bi-shield-lock-fill',      label: 'Secure, private medical records' },
           ].map(f => (
             <div key={f.label} className="auth-feature-item">
@@ -107,7 +107,7 @@ export default function PatientSignupPage() {
                   type="email"
                   value={email}
                   onChange={e => setEmail(e.target.value)}
-                  placeholder="you@example.com"
+                  placeholder="you@lunglens.in"
                   required
                 />
               </div>

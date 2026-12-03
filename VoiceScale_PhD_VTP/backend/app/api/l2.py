@@ -51,7 +51,9 @@ async def l2_health_check():
 @router.post("/predict/xray")
 async def l2_xray_prediction(file: UploadFile = File(...)):
     """Analyze chest X-ray image (JPG/PNG) for pulmonary TB markers."""
-    if file.content_type not in ["image/jpeg", "image/png", "image/jpg"]:
+    ctype = (file.content_type or "").lower()
+    fname = (file.filename or "").lower()
+    if ctype not in ("image/jpeg", "image/png", "image/jpg", "image/x-png") and not fname.endswith((".jpg", ".jpeg", ".png")):
         raise HTTPException(status_code=400, detail="Only JPG/PNG images accepted.")
 
     try:
@@ -64,6 +66,8 @@ async def l2_xray_prediction(file: UploadFile = File(...)):
             "probability": result["probability"],
             "message": result["message"],
         })
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"X-ray inference failed: {str(e)}")
 

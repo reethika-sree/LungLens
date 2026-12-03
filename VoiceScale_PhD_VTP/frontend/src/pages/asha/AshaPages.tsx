@@ -215,7 +215,7 @@ export function AshaPatientListPage() {
       {loading ? (
         <div style={{ display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', minHeight:200, gap:10, color:'var(--text4)' }}>
           <i className="bi-hourglass-split" style={{ fontSize:28 }} />
-          <div style={{ fontSize:13 }}>Fetching patient data from PHC...</div>
+          <div style={{ fontSize:13 }}>Fetching patient data from LungLens...</div>
         </div>
       ) : filtered.length === 0 ? (
         <div style={{ display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', minHeight:200, gap:10, color:'var(--text4)' }}>
@@ -355,15 +355,29 @@ export function AshaDailyCheckinPage() {
   const dotsPatients = patients;
   const patient      = dotsPatients[patientIdx];
   const weekDays     = ['M','T','W','T','F','S','S'];
-  const weekData     = [true,true,true,false,true,true,null] as (boolean|null)[];
+  const weekData: (boolean|null)[] = Array.isArray((patient as any)?.week_history)
+    ? (patient as any).week_history
+    : [null, null, null, null, null, null, null];
 
   const updateVitals = async () => {
     if (!patient) return;
     try {
-      await ashaApi.updateVitals(patient.patient_id, {
+      const res = await ashaApi.updateVitals(patient.patient_id, {
         temperature: temperature ? parseFloat(temperature) : undefined,
         blood_pressure: (bp.systolic && bp.diastolic) ? `${bp.systolic}/${bp.diastolic}` : undefined
       });
+      const v = (res.data as any)?.vitals;
+      if (v) {
+        setPatients(prev => prev.map(p => p.patient_id === patient.patient_id ? {
+          ...p,
+          health: {
+            ...((p as any).health || {}),
+            temperature: v.temperature || (p as any).health?.temperature,
+            bp: v.blood_pressure || (p as any).health?.bp,
+            weight: v.weight || (p as any).health?.weight,
+          },
+        } : p));
+      }
       showToast('Vitals updated', 'var(--green)', 'bi-check2');
     } catch (error) {
       showToast('Failed to update vitals', 'var(--red)', 'bi-exclamation-triangle');
@@ -622,7 +636,7 @@ export function AshaRegisterPage() {
       <div className="asha-success-screen">
         <div className="asha-success-icon"><i className="bi-check-circle-fill" /></div>
         <div className="asha-success-title">Patient registered!</div>
-        <div className="asha-success-sub">PHC Chittoor has been notified and added to Village Patients.<br />Ticket: <strong>{createdTicket}</strong></div>
+        <div className="asha-success-sub">LungLens Chittoor has been notified and added to Village Patients.<br />Ticket: <strong>{createdTicket}</strong></div>
         <button className="asha-big-btn asha-btn-ok" style={{ marginTop:24 }}
           onClick={() => { setSuccess(false); setCreatedTicket(''); setForm({ name:'', age:'', sex:'', village:'', phone:'', complaint:'', language:'', temperature:'', weight:'', bp: { systolic: '', diastolic: '' } }); }}>
           Register another patient
@@ -634,7 +648,7 @@ export function AshaRegisterPage() {
 
   return (
     <AshaMobileShell active="register">
-      <AshaTopBar title="Register Patient" subtitle="Pre-PHC registration from village" />
+      <AshaTopBar title="Register Patient" subtitle="Community registration from village" />
       <form className="asha-form" onSubmit={submit}>
         <div className="asha-form-section-label">Patient details</div>
         <div className="asha-form-field">
@@ -722,7 +736,7 @@ export function AshaRegisterPage() {
         <button type="submit" className="asha-big-btn asha-btn-ok" disabled={loading} style={{ marginTop:8 }}>
           {loading
             ? <><i className="bi-arrow-repeat" style={{ animation:'vcSpin .7s linear infinite' }} /> Registering...</>
-            : <><i className="bi-send-fill" /> Register &amp; send to PHC</>}
+            : <><i className="bi-send-fill" /> Register &amp; send to clinic</>}
         </button>
       </form>
       <div style={{ height:100 }} />

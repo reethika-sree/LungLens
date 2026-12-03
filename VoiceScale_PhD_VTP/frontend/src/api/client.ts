@@ -161,14 +161,23 @@ export const doctorApi = {
       `/doctor/patient/${recordId}/notes`,
       { notes },
     ),
+  getPatientShap:    (recordId: string) => client.get(`/doctor/patient/${recordId}/shap`),
+  getShapOverview:   () => client.get('/doctor/shap/overview'),
+  getTraceCases:     () => client.get('/doctor/trace'),
+  addTracedContact:  (recordId: string, data: any) => client.post(`/doctor/patient/${recordId}/contacts`, data),
 };
 
 // ── Admin API ─────────────────────────────────────────────────────────────────
 export const adminApi = {
-  getUsers:   ()                  => client.get('/admin/users'),
-  getAnalytics: ()                => client.get('/admin/analytics'),
-  getPatients:  ()                => client.get('/admin/patients'),
-  getPatient:   (recordId: string) => client.get(`/admin/patient/${recordId}`),
+  getUsers:       ()                             => client.get('/admin/users'),
+  updateUser:     (userId: string, data: any)    => client.put(`/admin/users/${userId}`, data),
+  deleteUser:     (userId: string)               => client.delete(`/admin/users/${userId}`),
+  getAnalytics:   ()                             => client.get('/admin/analytics'),
+  getPatients:    ()                             => client.get('/admin/patients'),
+  getPatient:     (recordId: string)             => client.get(`/admin/patient/${recordId}`),
+  getHeatmap:     ()                             => client.get('/admin/heatmap'),
+  getSettings:    ()                             => client.get('/admin/settings'),
+  updateSettings: (data: any)                    => client.put('/admin/settings', data),
 };
 
 // ── ASHA API ──────────────────────────────────────────────────────────────────
@@ -229,9 +238,22 @@ export const nlpApi = {
       risk: 'low' | 'medium' | 'high';
       priority: 'P1' | 'P2' | 'P3' | 'P4';
       risk_score: number;
+      probability?: number;
       confidence: number;
       explanation: string[];
       contributing_factors: string[];
+      shap_values?: Array<{
+        feature: string;
+        label: string;
+        value: number;
+        present: boolean;
+        shap_value: number;
+        abs_shap: number;
+        contribution_pct: number;
+        direction: 'increases_risk' | 'reduces_risk' | 'neutral';
+      }>;
+      base_value?: number;
+      shap_method?: string;
       medical_disclaimer: string;
       ml_model: string;
       symptoms_evaluated: Record<string, any>;
@@ -254,4 +276,30 @@ export const l2Api = {
     client.post('/l2/predict/lab', data),
   predictFinal: (data: { xray_prob: number | null; blood_prob: number | null; lab_result: boolean | null }) =>
     client.post('/l2/predict/final', data),
+};
+
+// ── Phase 6 Integrations: Blockchain, ABDM FHIR R4, Notifications, Cough Audio
+export const integrationsApi = {
+  anchorRecord:     (recordId: string, reportType = 'l1_l2_triage') =>
+    client.post(`/blockchain/anchor/${recordId}?report_type=${encodeURIComponent(reportType)}`),
+  verifyRecord:     (recordId: string) => client.get(`/blockchain/verify/${recordId}`),
+  blockchainStatus: () => client.get('/blockchain/status'),
+
+  linkAbha:         (recordId: string, data: { phone: string; abha_number?: string }) =>
+    client.post(`/abdm/link-abha/${recordId}`, data),
+  getFhirBundle:    (recordId: string) => client.get(`/abdm/fhir/${recordId}`),
+  abdmStatus:       () => client.get('/abdm/status'),
+
+  sendNotification: (data: { patient_id?: string; phone?: string; message: string; channel?: string; language?: string; category?: string }) =>
+    client.post('/notifications/send', data),
+  notificationHistory: () => client.get('/notifications/history'),
+
+  classifyCough:    (file: File | Blob, filename = 'cough.wav', recordId?: string) => {
+    const form = new FormData();
+    form.append('audio_file', file, filename);
+    if (recordId) form.append('record_id', recordId);
+    return client.post('/audio/classify-cough', form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+  },
 };

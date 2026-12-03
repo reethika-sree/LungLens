@@ -43,7 +43,7 @@ DEFAULTS = dict(
     lr_p1=1e-3,
     lr_p2=1e-5,
     patience=3,        # early stopping patience
-    num_workers=4,
+    num_workers=0,     # cross-platform Windows/Linux safe default
     seed=42,
 )
 
@@ -77,6 +77,16 @@ def load_datasets(data_dir: str, img_size: int, seed: int):
     train_tf, val_tf = get_transforms(img_size)
     train_dir = os.path.join(data_dir, "train")
     val_dir   = os.path.join(data_dir, "val")
+
+    if not os.path.isdir(train_dir):
+        raise FileNotFoundError(
+            f"Training image directory not found: '{train_dir}'.\n"
+            "Expected ethically sourced, de-identified Chest X-ray dataset structure:\n"
+            "  <data_dir>/train/TB/      and  <data_dir>/train/Normal/\n"
+            "  <data_dir>/val/TB/        and  <data_dir>/val/Normal/  (optional)\n"
+            "Supported public de-identified cohorts: Shenzhen / Montgomery County CXR (NLM NIH), "
+            "TBX11K, or IRB-approved institutional DICOM->PNG de-identified datasets (HIPAA/DISHA compliant)."
+        )
 
     if os.path.exists(val_dir):
         train_ds = datasets.ImageFolder(train_dir, transform=train_tf)

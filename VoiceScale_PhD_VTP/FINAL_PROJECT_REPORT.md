@@ -1,11 +1,10 @@
-# VOICESCALE PhD (VOICECARE-PHC)
+# LUNGLENS
 ## AI-Powered Multilingual Voice & Multimodal Clinical Tuberculosis (TB) Triage and Diagnostic System for Primary Health Centres (PHCs)
 
-**Semester VTP Project Final Evaluation Report**  
+**Technical Evaluation Report**  
 **Academic Year:** 2026  
-**Project Folder:** `VoiceScale_PhD_VTP`  
-**Reference Benchmark:** `VoiceCare-PHC-main` (Status: **Untouched**, Timestamp: `16-09-2026 17:13:00`)  
-**Implementation Status:** **100% Completed, Refined, and Independently Verified**
+**Active Directory:** `LungLens/VoiceScale_PhD_VTP` *(workspace directory name kept for compatibility; original reference snapshot `VoiceCare-PHC-main` untouched)*  
+**Platform Identity:** **LungLens**
 
 ---
 
@@ -13,7 +12,7 @@
 
 Tuberculosis (TB) remains one of India's leading infectious causes of mortality, particularly in rural and semi-urban populations where access to tertiary chest physicians and rapid molecular testing is constrained. In primary health centres (PHCs), early detection is hindered by language barriers, patient hesitancy, nonspecific early symptoms, and lack of on-site radiologists.
 
-**VoiceScale PhD (VoiceCare-PHC)** addresses this critical healthcare bottleneck by delivering a dual-tier (L1 Primary Triage + L2 Secondary Multimodal Diagnostics) clinical decision-support ecosystem:
+**LungLens** addresses this critical healthcare bottleneck by delivering a dual-tier (L1 Primary Triage + L2 Secondary Multimodal Diagnostics) clinical decision-support ecosystem:
 - **Tier 1 (L1 Primary Triage):** An accessible, multilingual conversational intake agent (supporting Telugu, Hindi, Tamil, Kannada, and English) combining browser-native speech transcription, clause-level negation-aware NLP symptom extraction, WHO/RNTCP clinical guideline retrieval (RAG), and a trained **XGBoost Risk Classifier** (13 clinical indicators, AUC-ROC: **0.9814**, Accuracy: **92.5%**) that assigns risk probabilities and triage priority tiers (`P1 - Immediate`, `P2 - High`, `P3 - Moderate`, `P4 - Low`).
 - **Tier 2 (L2 Secondary Diagnostics):** When elevated risk is triaged, the PHC medical officer refers the patient to the secondary diagnostic engine, which fuses three distinct diagnostic modalities:
   1. **Chest Radiography (CXR):** 121-layer DenseNet Convolutional Neural Network (PyTorch, 29.5 MB pre-trained weights) detecting pulmonary consolidation, cavitary lesions, and infiltrates.
@@ -33,7 +32,7 @@ flowchart TD
         UI_Doctor["Doctor Review Queue (Risk-Sorted Triage)"]
         UI_Asha["ASHA Worker Dashboard (DOTS & Vitals)"]
         UI_Admin["Admin Epidemiological Analytics"]
-        UI_L2["L2 Secondary Diagnostic Portal (:5174)"]
+        UI_L2["L2 Diagnostics Tab (:5000/patient/l2-detection)"]
     end
 
     subgraph L1_Backend["Tier 1: Primary Triage Engine (FastAPI :8000)"]
@@ -225,7 +224,7 @@ An in-memory guideline index parses WHO and Indian National Tuberculosis Elimina
 1. **Queue Review:** Doctor accesses `/doctor/queue`, where records are automatically sorted in descending order of risk score (`P1` emergency cases at the top).
 2. **Clinical Action:** Doctor inspects patient history, symptoms, and risk factors.
 3. **L2 Referral:** For high-risk presumptive patients, doctor clicks *"Refer to L2 Secondary Diagnostics"*, triggering `POST /api/v1/doctor/refer-l2/{record_id}`.
-4. **L2 Diagnostic Execution:** Patient or technician accesses L2 portal (`:5174`), runs CXR upload, enters blood markers and GeneXpert findings.
+4. **L2 Diagnostic Execution:** Patient or technician opens L2 TB Detection inside the unified portal (`:5000/patient/l2-detection`), runs CXR upload, enters blood markers and GeneXpert findings.
 5. **Report Upload:** L2 multimodal engine compiles fused decision into a clinical PDF report and uploads it to L1 via `POST /api/v1/patient/upload-l2-pdf`.
 6. **Doctor Report Inspection:** Doctor downloads and inspects the PDF report directly from the doctor dashboard via `GET /api/v1/doctor/patient/{record_id}/download-pdf`.
 
@@ -269,11 +268,12 @@ OVERALL REGRESSION STATUS: ALL 8 SUBSYSTEMS PASSED (100%)
 cd VoiceScale_PhD_VTP\frontend
 npm run dev
 ```
-- Accessible at: `http://localhost:5173`
-- Default test credentials:
-  - Doctor: `doctor@phc.in` / `Doctor@123`
-  - ASHA: `asha@phc.in` / `Asha@123`
-  - Admin: `admin@phc.in` / `Admin@123`
+- Accessible at: `http://localhost:5000`
+- Default test credentials (`backend/app/db/database.py`):
+  - Patient: `patient@lunglens.in` / `patient123`
+  - Doctor: `doctor@lunglens.in` / `doctor123`
+  - ASHA: `asha@lunglens.in` / `asha123`
+  - Admin: `admin@lunglens.in` / `admin123`
 
 ### Option B: Start Primary Backend (FastAPI)
 ```powershell
@@ -298,8 +298,8 @@ uvicorn app:app --host 0.0.0.0 --port 8001 --reload
 
 | Evaluation Criteria | Implementation Status | Evidence / Verification Location |
 | :--- | :--- | :--- |
-| **Original Project Untouched** | **Verified** | `VoiceCare-PHC-main` timestamp: `16-09-2026 17:13:00` |
-| **Independent Replica Folder** | **Verified** | `VoiceScale_PhD_VTP` is 100% self-contained |
+| **Original Project Untouched** | **Verified** | External reference folder `VoiceCare-PHC-main` untouched |
+| **Independent LungLens Workspace** | **Verified** | Active codebase inside `VoiceScale_PhD_VTP` runs under **LungLens** branding |
 | **Multilingual NLP Extraction** | **Verified** | Telugu, Hindi, Tamil, Kannada, English in `asha_agent.py` |
 | **NLP Negation Detection** | **Verified** | Clause-level negation parsing; mixed sentences tested |
 | **Kannada Lexicon Coverage** | **Verified** | `ಜ್ವರ`, `ತೂಕ`, `ರಕ್ತ`, `ಕೆಮ್ಮು`, `ಉಸಿರಾಟ` verified |
@@ -317,4 +317,4 @@ uvicorn app:app --host 0.0.0.0 --port 8001 --reload
 
 ## 10. Conclusion
 
-The **VoiceScale PhD (VoiceCare-PHC)** project has been replicated, audited, and refined. All critical discrepancies between theoretical documentation and runtime code (13 vs 15 features, clause-level negation handling, Kannada vocabulary gaps, ASHA endpoint mappings, and database configuration safety) have been resolved. The system operates as a unified, dual-tier clinical diagnostic platform suitable for semester VTP evaluation.
+The **LungLens** platform operates as a unified, dual-tier clinical screening and triage decision-support prototype across L1 PHC intake, ASHA tracking, secondary L2 diagnostics, and administrative monitoring.

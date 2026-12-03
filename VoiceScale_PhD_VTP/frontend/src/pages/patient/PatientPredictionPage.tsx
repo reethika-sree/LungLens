@@ -6,6 +6,17 @@ import { useAppDispatch, useAppSelector } from '../../store/hooks';
 import { setPrediction as setReduxPrediction, resetTriage } from '../../store/slices/triageSlice';
 import { nlpApi, patientApi } from '../../api/client';
 
+interface ShapItem {
+  feature: string;
+  label: string;
+  value: number;
+  present: boolean;
+  shap_value: number;
+  abs_shap: number;
+  contribution_pct: number;
+  direction: 'increases_risk' | 'reduces_risk' | 'neutral';
+}
+
 interface PredictionResult {
   record_id?: string;
   risk_score: number;
@@ -14,7 +25,56 @@ interface PredictionResult {
   confidence: number;
   contributing_factors: string[];
   explanation: string[];
+  shap_values?: ShapItem[];
+  base_value?: number;
+  shap_method?: string;
+  ml_model?: string;
+  offline_fallback?: boolean;
   disclaimer: string;
+}
+
+function normalizeSymptomsForML(raw: Record<string, any>): Record<string, any> {
+  const src = raw || {};
+  const isYes = (v: any) => v === true || v === 1 || String(v).toLowerCase() === 'yes' || String(v).toLowerCase() === 'true';
+  const isNo = (v: any) => v === false || v === 0 || String(v).toLowerCase() === 'no' || String(v).toLowerCase() === 'false';
+  const pick = (...keys: string[]) => {
+    let sawFalse = false;
+    for (const k of keys) {
+      if (k in src) {
+        if (isYes(src[k])) return true;
+        if (isNo(src[k])) sawFalse = true;
+      }
+    }
+    return sawFalse ? false : undefined;
+  };
+  const out: Record<string, any> = {};
+  const map: Record<string, string[]> = {
+    night_fever:     ['night_fever', 'fever'],
+    weight_loss:     ['weight_loss', 'weightLoss'],
+    hemoptysis:      ['hemoptysis', 'coughingBlood', 'sputumBlood'],
+    dyspnea:         ['dyspnea', 'shortnessBreath'],
+    chest_pain:      ['chest_pain', 'chestPain'],
+    contact_tb:      ['contact_tb', 'contactTb'],
+    occupation_risk: ['occupation_risk', 'occupationRisk'],
+    hiv_positive:    ['hiv_positive', 'hivPositive'],
+    cough_phlegm:    ['cough_phlegm', 'coughPhlegm'],
+    night_sweats:    ['night_sweats', 'nightSweats'],
+    loss_appetite:   ['loss_appetite', 'lossAppetite'],
+    swollen_lymph:   ['swollen_lymph', 'swollenLymph', 'lumpsArmpitsNeck'],
+  };
+  for (const [canon, keys] of Object.entries(map)) {
+    const val = pick(...keys);
+    if (val !== undefined) out[canon] = val;
+  }
+  const cw = src.cough_weeks ?? src.coughWeeks;
+  if (cw !== undefined && cw !== '') {
+    out.cough_weeks = cw;
+  } else if (out.cough_phlegm === true) {
+    out.cough_weeks = 2;
+  } else if (out.cough_phlegm === false) {
+    out.cough_weeks = 0;
+  }
+  return out;
 }
 
 const RISK_COLORS: Record<string, { fg: string; bg: string; border: string }> = {
@@ -24,7 +84,7 @@ const RISK_COLORS: Record<string, { fg: string; bg: string; border: string }> = 
 };
 
 const PRIORITY_LABELS: Record<string, string> = {
-  P1: 'Critical Priority — Immediate PHC Consultation Recommended',
+  P1: 'Critical Priority — Immediate Medical Consultation Recommended',
   P2: 'High / Moderate Priority — Clinical Sputum / X-ray Within 48h',
   P3: 'Low Priority — Routine Symptom Monitoring & Health Advisory',
   P4: 'Minimal / Routine — General Health Precautions',
@@ -94,6 +154,10 @@ export function PatientPredictionPage() {
           confidence: Number(latest.tb_confidence ?? 0.85),
           contributing_factors: latest.tb_explanation || [],
           explanation: latest.tb_explanation || [],
+          shap_values: latest.tb_shap || undefined,
+          base_value: latest.tb_base_value,
+          shap_method: latest.tb_shap_method,
+          ml_model: latest.ml_model,
           disclaimer: 'This TB Risk Assessment is an AI-assisted screening tool and NOT a confirmed medical diagnosis. Patients showing concerning symptoms must consult a registered medical practitioner.',
         });
         setLoading(false);
@@ -108,10 +172,12 @@ export function PatientPredictionPage() {
 
   const executePrediction = async (recordId: string | undefined, symptoms: Record<string, any>, language: string) => {
     setLoading(true);
+    const canonicalSymptoms = normalizeSymptomsForML(symptoms);
+    const payloadSymptoms = { ...symptoms, ...canonicalSymptoms };
     try {
       const res = await nlpApi.predictTB({
         record_id: recordId,
-        symptoms,
+        symptoms: payloadSymptoms,
         language
       });
 
@@ -127,6 +193,11 @@ export function PatientPredictionPage() {
         confidence: data.confidence ?? 0.85,
         contributing_factors: data.contributing_factors || data.explanation || [],
         explanation: data.explanation || [],
+        shap_values: data.shap_values || undefined,
+        base_value: data.base_value,
+        shap_method: data.shap_method,
+        ml_model: data.ml_model,
+        offline_fallback: false,
         disclaimer: data.medical_disclaimer || data.disclaimer || 'This TB Risk Assessment is an AI-assisted screening tool and NOT a confirmed medical diagnosis. Patients showing concerning symptoms must consult a registered medical practitioner.'
       };
 
@@ -138,10 +209,11 @@ export function PatientPredictionPage() {
         consultationId: pred.record_id,
       }));
     } catch (err: any) {
-      console.error('Prediction failed, using fallback assessment:', err);
-      const cwRaw = symptoms.cough_weeks;
+      console.error('Backend prediction request failed:', err);
+      showToast('Backend ML API unreachable — showing provisional offline screening estimate', 'var(--amber)', 'bi-wifi-off');
+      const cwRaw = canonicalSymptoms.cough_weeks;
       const coughWeeks = cwRaw === 'mentioned_unknown_duration' ? 1.5 : Number(cwRaw || 0);
-      const has = (k: string) => symptoms[k] === true || symptoms[k] === 1 || symptoms[k] === 'yes';
+      const has = (k: string) => canonicalSymptoms[k] === true;
       const isHigh = coughWeeks >= 2 || has('hemoptysis') || (has('night_fever') && has('weight_loss'));
       const isMed = coughWeeks > 0 || has('night_fever') || has('weight_loss') || has('chest_pain');
 
@@ -149,7 +221,9 @@ export function PatientPredictionPage() {
         risk_score: isHigh ? 78 : isMed ? 45 : 12,
         risk_level: isHigh ? 'high' : isMed ? 'medium' : 'low',
         priority: isHigh ? 'P1' : isMed ? 'P2' : 'P4',
-        confidence: 0.82,
+        confidence: 0.0,
+        ml_model: 'Offline Provisional Heuristic (Backend Unavailable)',
+        offline_fallback: true,
         contributing_factors: [
           coughWeeks > 0 ? `Cough duration: ${coughWeeks} week(s)` : 'No persistent cough',
           has('hemoptysis') ? 'Blood in sputum / Hemoptysis reported' : 'No hemoptysis',
@@ -157,7 +231,7 @@ export function PatientPredictionPage() {
           has('weight_loss') ? 'Unexplained weight loss reported' : 'No significant weight loss'
         ],
         explanation: [],
-        disclaimer: 'This TB Risk Assessment is an AI-assisted screening tool and NOT a confirmed medical diagnosis. Patients showing concerning symptoms must consult a registered medical practitioner and undergo confirmatory clinical testing.'
+        disclaimer: 'Offline provisional estimate only because the LungLens ML backend was unreachable. Reconnect to obtain the trained XGBoost + SHAP assessment.'
       };
       setPrediction(fallbackPred);
     } finally {
@@ -167,7 +241,7 @@ export function PatientPredictionPage() {
 
   const handleConfirmAppointment = async () => {
     setConfirming(true);
-    showToast('Your screening summary has been transmitted to the PHC medical queue.', 'var(--teal)', 'bi-check-circle-fill');
+    showToast('Your screening summary has been transmitted to the LungLens medical queue.', 'var(--teal)', 'bi-check-circle-fill');
     setTimeout(() => {
       navigate('/patient/dashboard');
     }, 1000);
@@ -309,7 +383,7 @@ export function PatientPredictionPage() {
               {prediction.risk_level === 'high'
                 ? 'Symptoms indicate multiple high-weight pulmonary tuberculosis risk factors (e.g. chronic cough, night fever, or hemoptysis). Immediate doctor review is advised.'
                 : prediction.risk_level === 'medium'
-                ? 'Symptoms present moderate pulmonary concern. Further clinical evaluation and diagnostic testing at the local PHC is recommended.'
+                ? 'Symptoms present moderate pulmonary concern. Further clinical evaluation and diagnostic testing at the local clinic is recommended.'
                 : 'Reported symptoms are low risk for active tuberculosis. Continue standard symptomatic care and consult a doctor if symptoms persist over 2 weeks.'}
             </p>
           </div>
@@ -323,10 +397,17 @@ export function PatientPredictionPage() {
           padding: '24px',
           boxShadow: '0 4px 16px rgba(0,0,0,0.03)'
         }}>
-          <h3 style={{ fontSize: 16, fontWeight: 700, color: 'var(--text1)', display: 'flex', alignItems: 'center', gap: 8, margin: '0 0 16px' }}>
-            <i className="bi-clipboard2-pulse-fill" style={{ color: 'var(--teal)' }} />
-            Contributing Symptoms &amp; Extracted Clinical Factors
-          </h3>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 8 }}>
+            <h3 style={{ fontSize: 16, fontWeight: 700, color: 'var(--text1)', display: 'flex', alignItems: 'center', gap: 8, margin: 0 }}>
+              <i className="bi-clipboard2-pulse-fill" style={{ color: 'var(--teal)' }} />
+              Contributing Symptoms &amp; Extracted Clinical Factors
+            </h3>
+            {prediction.ml_model && (
+              <span style={{ fontSize: 11, fontFamily: 'var(--mono)', color: 'var(--text3)', padding: '3px 10px', borderRadius: 6, background: 'var(--bg2)', border: '1px solid var(--border)' }}>
+                {prediction.ml_model}
+              </span>
+            )}
+          </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12 }}>
             {prediction.contributing_factors.map((item, idx) => (
@@ -346,6 +427,43 @@ export function PatientPredictionPage() {
               </div>
             ))}
           </div>
+
+          {prediction.shap_values && prediction.shap_values.length > 0 && (
+            <div style={{ marginTop: 22, paddingTop: 18, borderTop: '1px solid var(--border)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text2)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <i className="bi-bar-chart-steps" style={{ color: '#8b5cf6' }} />
+                  SHAP Feature Attributions ({prediction.shap_method || 'TreeExplainer'})
+                </span>
+                {prediction.base_value !== undefined && (
+                  <span style={{ fontSize: 11, fontFamily: 'var(--mono)', color: 'var(--text4)' }}>
+                    Base log-odds: {prediction.base_value}
+                  </span>
+                )}
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {prediction.shap_values.slice(0, 7).map((s) => {
+                  const pos = s.shap_value >= 0;
+                  return (
+                    <div key={s.feature} style={{ display: 'grid', gridTemplateColumns: '190px 1fr 78px', alignItems: 'center', gap: 10, fontSize: 12 }}>
+                      <span style={{ color: 'var(--text2)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.label}</span>
+                      <div style={{ height: 8, background: 'var(--bg2)', borderRadius: 99, overflow: 'hidden' }}>
+                        <div style={{
+                          width: `${Math.min(Math.max(s.contribution_pct, 4), 100)}%`,
+                          height: '100%',
+                          background: pos ? '#ef4444' : '#10b981',
+                          borderRadius: 99,
+                        }} />
+                      </div>
+                      <span style={{ fontFamily: 'var(--mono)', fontWeight: 700, textAlign: 'right', color: pos ? '#ef4444' : '#10b981' }}>
+                        {pos ? `+${s.shap_value.toFixed(3)}` : s.shap_value.toFixed(3)}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* ── Strict Medical Disclaimer ── */}
@@ -399,7 +517,7 @@ export function PatientPredictionPage() {
             }}
           >
             <i className={confirming ? 'bi-hourglass-split' : 'bi-house-heart-fill'} />
-            {confirming ? 'Transmitting to PHC Queue…' : 'Confirm & Go to Dashboard'}
+            {confirming ? 'Transmitting to Clinic Queue…' : 'Confirm & Go to Dashboard'}
           </button>
         </div>
 

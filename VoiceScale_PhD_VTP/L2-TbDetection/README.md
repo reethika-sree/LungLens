@@ -1,54 +1,38 @@
-# TB Detect — AI-Powered Tuberculosis Detection System
+# LungLens L2 — AI-Powered Tuberculosis Detection Module
 
-A production-grade, modular TB detection system combining deep learning (DenseNet121),
-machine learning (XGBoost), rule-based lab logic, and a weighted fusion model.
+A modular L2 TB detection service combining deep learning (DenseNet121),
+machine learning (XGBoost), rule-based lab logic, and a weighted fusion model inside **LungLens**.
+
+> **Clinical Validation & Dataset Note:** Bundled weights (`densenet121_tb.pth` and `xgb_tb.pkl`) are prototype artifacts trained on synthetic data for workflow verification only. Fine-tune `chest_xray/train.py` strictly on ethically sourced, de-identified, IRB/HIPAA/DISHA-compliant Chest X-ray cohorts (`train/TB/`, `train/Normal/`) before clinical evaluation.
 
 ---
 
 ## 📁 Project Structure
 
 ```
-tb-detection/
-├── backend/
-│   ├── app.py                   ← FastAPI main entry
-│   ├── requirements.txt
-│   ├── chest_xray/
-│   │   ├── __init__.py
-│   │   ├── model.py             ← DenseNet121 definition + freeze helpers
-│   │   ├── train.py             ← Two-phase fine-tuning pipeline
-│   │   └── inference.py         ← Image → TB probability
-│   ├── blood_test/
-│   │   ├── __init__.py
-│   │   ├── model.py             ← XGBoost pipeline + feature engineering
-│   │   ├── train.py             ← Training with CV evaluation
-│   │   └── inference.py         ← Blood values → TB probability
-│   ├── lab_test/
-│   │   ├── __init__.py
-│   │   └── logic.py             ← Rule-based GeneXpert interpreter
-│   └── fusion/
-│       ├── __init__.py
-│       └── combine.py           ← Weighted fusion of all modules
-│
-└── frontend/
-    ├── package.json
-    ├── vite.config.js
-    ├── index.html
-    └── src/
-        ├── App.jsx
-        ├── main.jsx
-        ├── components/
-        │   ├── Header.jsx / .module.css
-        │   ├── Sidebar.jsx / .module.css
-        │   └── ResultCard.jsx / .module.css
-        ├── pages/
-        │   ├── XrayPage.jsx / .module.css
-        │   ├── BloodTestPage.jsx / .module.css
-        │   ├── LabTestPage.jsx / .module.css
-        │   └── FinalResultPage.jsx / .module.css
-        └── styles/
-            ├── global.css
-            └── App.module.css
+L2-TbDetection/
+└── backend/
+    ├── app.py                   ← FastAPI main entry (:8001; also mounted at :8000/api/v1/l2)
+    ├── requirements.txt
+    ├── chest_xray/
+    │   ├── __init__.py
+    │   ├── model.py             ← DenseNet121 definition + freeze helpers
+    │   ├── train.py             ← Two-phase fine-tuning pipeline
+    │   └── inference.py         ← Image → TB probability
+    ├── blood_test/
+    │   ├── __init__.py
+    │   ├── model.py             ← XGBoost pipeline + feature engineering
+    │   ├── train.py             ← Training with CV evaluation
+    │   └── inference.py         ← Blood values → TB probability
+    ├── lab_test/
+    │   ├── __init__.py
+    │   └── logic.py             ← Rule-based GeneXpert interpreter
+    └── fusion/
+        ├── __init__.py
+        └── combine.py           ← Weighted fusion of all modules
 ```
+
+> **Unified UI:** The L2 Chest X-ray, Blood Test, GeneXpert Lab, and Final Report modules live directly inside the unified LungLens portal at `http://localhost:5000/patient/l2-detection` (`frontend/src/pages/patient/PatientL2DetectionPage.tsx`).
 
 ---
 
@@ -133,15 +117,17 @@ API docs available at: http://localhost:8000/docs
 
 ---
 
-### Step 5 — Start Frontend
+### Step 5 — Open Unified Frontend
+
+L2 TB Detection is built directly into the main LungLens frontend:
 
 ```bash
-cd frontend
+cd ../../frontend
 npm install
-npm run dev
+npm run dev -- --port 5000
 ```
 
-Frontend available at: http://localhost:5173
+Open `http://localhost:5000/patient/l2-detection` after logging in.
 
 ---
 

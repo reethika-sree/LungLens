@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
 import RoleLayout from '../../layouts/RoleLayout';
@@ -139,7 +139,28 @@ export default function PatientL2DetectionPage() {
   const [pdfLoading, setPdfLoading] = useState(false);
   const [savingRecord, setSavingRecord] = useState(false);
   const [savedPdfName, setSavedPdfName] = useState<string | null>(null);
+  const [l2Status, setL2Status] = useState<{
+    l2_referred?: boolean;
+    l2_referred_by?: string;
+    l2_referral_notes?: string;
+    l2_pdf_name?: string | null;
+  } | null>(null);
   const reportRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    patientApi.getL2Status()
+      .then(r => {
+        setL2Status(r.data || null);
+        if (r.data?.l2_pdf_name) setSavedPdfName(r.data.l2_pdf_name);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (xrayPreview) URL.revokeObjectURL(xrayPreview);
+    };
+  }, [xrayPreview]);
 
   const setModuleResult = (key: TabKey, data: ModuleResult | null) => {
     setResults(prev => ({ ...prev, [key]: data }));
@@ -148,7 +169,9 @@ export default function PatientL2DetectionPage() {
   // ── Module 01 Handlers ──────────────────────────────────────────────────────
   const handleSelectXrayFile = (f: File | undefined | null) => {
     if (!f) return;
-    if (!['image/jpeg', 'image/png', 'image/jpg'].includes(f.type)) {
+    const extOk = /\.(jpe?g|png)$/i.test(f.name || '');
+    const mimeOk = ['image/jpeg', 'image/png', 'image/jpg', 'image/x-png'].includes((f.type || '').toLowerCase());
+    if (!mimeOk && !extOk) {
       showToast('Please select a JPG or PNG image.', 'var(--red)', 'bi-exclamation-triangle');
       return;
     }
@@ -156,6 +179,7 @@ export default function PatientL2DetectionPage() {
       showToast('File size must be under 20 MB.', 'var(--red)', 'bi-exclamation-triangle');
       return;
     }
+    if (xrayPreview) URL.revokeObjectURL(xrayPreview);
     setXrayFile(f);
     setXrayPreview(URL.createObjectURL(f));
     setModuleResult('xray', null);
@@ -299,6 +323,7 @@ export default function PatientL2DetectionPage() {
       useCORS: true,
       allowTaint: true,
       backgroundColor: '#0e1620',
+      logging: false,
     });
     const imgData = canvas.toDataURL('image/png');
     const pdf = new jsPDF('p', 'mm', 'a4');
@@ -320,6 +345,19 @@ export default function PatientL2DetectionPage() {
     return { pdf, filename: `LungLens_TB_Report_${ts}.pdf` };
   };
 
+  // Auto-sync L2 Final Report PDF into the patient's L1 record once rendered
+  const autoSyncedFinalRef = useRef<any>(null);
+  useEffect(() => {
+    if (!results.final || autoSyncedFinalRef.current === results.final) return;
+    autoSyncedFinalRef.current = results.final;
+    const t = setTimeout(() => {
+      if (reportRef.current) {
+        saveReportToPatientRecord(true);
+      }
+    }, 350);
+    return () => clearTimeout(t);
+  }, [results.final]);
+
   const downloadPDF = async () => {
     setPdfLoading(true);
     try {
@@ -335,7 +373,7 @@ export default function PatientL2DetectionPage() {
     }
   };
 
-  const saveReportToPatientRecord = async () => {
+  const saveReportToPatientRecord = async (silent = false) => {
     setSavingRecord(true);
     try {
       const built = await buildReportPdf();
@@ -349,9 +387,15 @@ export default function PatientL2DetectionPage() {
         report_type: 'l2_complete',
       });
       setSavedPdfName(built.filename);
-      showToast('Report saved to your LungLens medical record!', 'var(--teal)', 'bi-check-circle-fill');
+      if (!silent) {
+        showToast('Report saved to your LungLens medical record!', 'var(--teal)', 'bi-check-circle-fill');
+      } else {
+        showToast('L2 PDF automatically synced to your L1 medical record', 'var(--teal)', 'bi-cloud-check-fill');
+      }
     } catch (err: any) {
-      showToast(err?.response?.data?.detail || 'Could not save report to record.', 'var(--red)', 'bi-exclamation-triangle');
+      if (!silent) {
+        showToast(err?.response?.data?.detail || 'Could not save report to record.', 'var(--red)', 'bi-exclamation-triangle');
+      }
     } finally {
       setSavingRecord(false);
     }
@@ -367,6 +411,30 @@ export default function PatientL2DetectionPage() {
     <RoleLayout activeNav="l2lab" pageTitle="L2 TB Detection">
       <div className="dash-container">
         <div className="l2-wrap">
+          {(l2Status?.l2_referred || savedPdfName) && (
+            <div style={{
+              display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10,
+              padding: '10px 14px', borderRadius: 10, background: 'var(--bg2)',
+              border: `1px solid ${l2Status?.l2_referred ? 'rgba(139,92,246,0.35)' : 'rgba(0,232,181,0.35)'}`,
+              fontSize: 12.5, color: 'var(--text2)',
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <i className={l2Status?.l2_referred ? 'bi-hospital' : 'bi-cloud-check-fill'}
+                   style={{ color: l2Status?.l2_referred ? '#a78bfa' : 'var(--teal)' }} />
+                <span>
+                  {l2Status?.l2_referred
+                    ? `Referred for L2 Diagnostics${l2Status.l2_referred_by ? ` by ${l2Status.l2_referred_by}` : ''}${l2Status.l2_referral_notes ? ` — "${l2Status.l2_referral_notes}"` : ''}`
+                    : 'L2 Diagnostic Suite ready inside LungLens Patient Portal'}
+                </span>
+              </div>
+              {savedPdfName && (
+                <span style={{ fontFamily: 'var(--mono)', fontSize: 11, color: 'var(--teal)' }}>
+                  ✓ Synced PDF: {savedPdfName}
+                </span>
+              )}
+            </div>
+          )}
+
           {/* ── Top Module Switcher Tabs ── */}
           <div className="l2-tabs">
             {NAV_TABS.map(tab => {
@@ -805,10 +873,10 @@ export default function PatientL2DetectionPage() {
                   type="button"
                   className="vc-btn vc-btn-ghost"
                   style={{ borderColor: savedPdfName ? 'var(--teal)' : undefined, color: savedPdfName ? 'var(--teal)' : undefined }}
-                  onClick={saveReportToPatientRecord}
+                  onClick={() => saveReportToPatientRecord(false)}
                   disabled={savingRecord || !results.final}
                 >
-                  {savingRecord ? 'Saving to Record…' : savedPdfName ? '✓ Saved to Record' : '☁ Save PDF to My Record'}
+                  {savingRecord ? 'Syncing to Record…' : savedPdfName ? '✓ Synced to L1 Record' : '☁ Save PDF to My Record'}
                 </button>
               </div>
 
@@ -826,7 +894,7 @@ export default function PatientL2DetectionPage() {
                       <span style={{ fontSize: 28 }}>🏥</span>
                       <div>
                         <div style={{ fontSize: 18, fontWeight: 800 }}>LungLens</div>
-                        <div className="muted" style={{ fontSize: 11, fontFamily: 'var(--mono)' }}>TB Detection System · Level 2</div>
+                        <div className="muted" style={{ fontSize: 11, fontFamily: 'var(--mono)' }}>LungLens Diagnostics · Level 2</div>
                       </div>
                     </div>
                     <div style={{ textAlign: 'right', fontSize: 12, fontFamily: 'var(--mono)' }}>
@@ -837,12 +905,27 @@ export default function PatientL2DetectionPage() {
 
                   <div style={{
                     display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '24px',
-                    background: results.final.tb_positive ? 'rgba(255,75,110,0.08)' : 'rgba(0,230,118,0.08)',
+                    background: results.final.tb_positive === true
+                      ? 'rgba(255,75,110,0.08)'
+                      : results.final.tb_positive === false
+                        ? 'rgba(0,230,118,0.08)'
+                        : 'rgba(247,187,74,0.08)',
                     borderBottom: '1px solid #1e3050',
                   }}>
                     <div>
-                      <div style={{ fontSize: 22, fontWeight: 800, color: results.final.tb_positive ? '#ff4b6e' : '#00e676' }}>
-                        {results.final.tb_positive ? '⚠ TB POSITIVE' : '✓ TB NEGATIVE'}
+                      <div style={{
+                        fontSize: 22, fontWeight: 800,
+                        color: results.final.tb_positive === true
+                          ? '#ff4b6e'
+                          : results.final.tb_positive === false
+                            ? '#00e676'
+                            : '#f7bb4a',
+                      }}>
+                        {results.final.tb_positive === true
+                          ? '⚠ TB POSITIVE'
+                          : results.final.tb_positive === false
+                            ? '✓ TB NEGATIVE'
+                            : '? INDETERMINATE'}
                       </div>
                       <div className="muted" style={{ fontSize: 12, fontFamily: 'var(--mono)', marginTop: 4 }}>Fused Clinical Determination</div>
                     </div>
@@ -861,7 +944,11 @@ export default function PatientL2DetectionPage() {
                         <div style={{
                           height: '100%',
                           width: `${Math.min(results.final.confidence || 0, 100)}%`,
-                          background: results.final.tb_positive ? '#ff4b6e' : '#00e676',
+                          background: results.final.tb_positive === true
+                            ? '#ff4b6e'
+                            : results.final.tb_positive === false
+                              ? '#00e676'
+                              : '#f7bb4a',
                         }} />
                       </div>
                       <div style={{ fontSize: 12.5, fontFamily: 'var(--mono)', marginTop: 4 }}>{results.final.confidence?.toFixed(1)}%</div>
@@ -871,8 +958,16 @@ export default function PatientL2DetectionPage() {
                         <div className="muted" style={{ fontSize: 11, fontFamily: 'var(--mono)', marginBottom: 4 }}>RISK LEVEL</div>
                         <span style={{
                           padding: '4px 14px', borderRadius: 99, fontSize: 12, fontWeight: 700, fontFamily: 'var(--mono)',
-                          background: results.final.risk_level === 'HIGH' ? 'rgba(255,75,110,0.16)' : 'rgba(0,230,118,0.14)',
-                          color: results.final.risk_level === 'HIGH' ? '#ff4b6e' : '#00e676',
+                          background: results.final.risk_level === 'HIGH'
+                            ? 'rgba(255,75,110,0.16)'
+                            : results.final.risk_level === 'MODERATE' || results.final.risk_level === 'UNKNOWN'
+                              ? 'rgba(247,187,74,0.16)'
+                              : 'rgba(0,230,118,0.14)',
+                          color: results.final.risk_level === 'HIGH'
+                            ? '#ff4b6e'
+                            : results.final.risk_level === 'MODERATE' || results.final.risk_level === 'UNKNOWN'
+                              ? '#f7bb4a'
+                              : '#00e676',
                         }}>
                           {results.final.risk_level}
                         </span>

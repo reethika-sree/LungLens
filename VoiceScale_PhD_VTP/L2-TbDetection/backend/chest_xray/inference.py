@@ -56,8 +56,8 @@ def _load_model() -> torch.nn.Module:
     model = build_model(pretrained=False)
 
     if os.path.exists(WEIGHTS_PATH):
-        ckpt = torch.load(WEIGHTS_PATH, map_location=DEVICE)
-        state = ckpt.get("model_state_dict", ckpt)
+        ckpt = torch.load(WEIGHTS_PATH, map_location=DEVICE, weights_only=False)
+        state = ckpt.get("model_state_dict", ckpt) if isinstance(ckpt, dict) else ckpt
         model.load_state_dict(state)
         print(f"[chest_xray] Loaded weights from {WEIGHTS_PATH}")
     else:
@@ -114,4 +114,6 @@ def predict_xray(image_bytes: bytes) -> dict:
         "confidence": round(float(confidence) * 100, 2),
         "probability": round(float(prob) * 100, 2),
         "message": message,
+        "weights_path": WEIGHTS_PATH,
+        "clinical_notice": "Bundled weights are prototype/synthetic weights; clinical validation requires de-identified CXR cohorts.",
     }

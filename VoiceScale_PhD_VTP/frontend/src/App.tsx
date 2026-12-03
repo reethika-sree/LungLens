@@ -34,7 +34,7 @@ import { PatientHistoryPage } from './pages/patient/PatientHistoryPage';
 import { PatientProfilePage } from './pages/patient/PatientProfilePage';
 
 // Doctor Flow
-import { DoctorQueuePage, DoctorPatientDetailPage, DoctorShapPage, DoctorActionPage, DoctorTelePage } from './pages/doctor/DoctorPages';
+import { DoctorQueuePage, DoctorPatientDetailPage, DoctorShapPage, DoctorActionPage, DoctorTelePage, DoctorTracePage, DoctorReferralPage } from './pages/doctor/DoctorPages';
 
 // Admin Flow
 import { AdminOverviewPage, AdminMapPage, AdminLogPage, AdminSettingsPage } from './pages/admin/AdminPages';
@@ -113,6 +113,7 @@ function AppRoutes() {
         <Route path="/patient"               element={<Navigate to="/patient/dashboard" replace />} />
         <Route path="/patient/dashboard"     element={<PatientDashboardPage />} />
         <Route path="/patient/language"      element={<PatientLanguagePage />} />
+        <Route path="/patient/voice"         element={<PatientVoiceCapturePage />} />
         <Route path="/patient/voice-capture" element={<PatientVoiceCapturePage />} />
         <Route path="/patient/dialogue"      element={<PatientDynamicDialoguePage />} />
         <Route path="/patient/questions"     element={<PatientQuestionsPage />} />
@@ -135,6 +136,8 @@ function AppRoutes() {
         <Route path="/doctor/shap"      element={<DoctorShapPage />} />
         <Route path="/doctor/action"    element={<DoctorActionPage />} />
         <Route path="/doctor/tele"      element={<DoctorTelePage />} />
+        <Route path="/doctor/trace"     element={<DoctorTracePage />} />
+        <Route path="/doctor/referral"  element={<DoctorReferralPage />} />
       </Route>
 
       {/* Admin Routes */}

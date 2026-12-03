@@ -1,5 +1,5 @@
 """
-VoiceCare PHC - RBAC Test Endpoints (for testing role protection)
+LungLens - RBAC Test Endpoints (for testing role protection)
 """
 from fastapi import APIRouter, Depends
 from app.api.auth import require_patient, require_doctor, require_admin, get_current_user_role

@@ -6,7 +6,7 @@ import './Auth.css';
 
 const ROLES = [
   { value: 'patient', label: 'Patient',      icon: 'bi-person-fill',        desc: 'Voice intake & queue' },
-  { value: 'doctor',  label: 'PHC Doctor',   icon: 'bi-heart-pulse-fill',   desc: 'Queue, SHAP, teleconsult' },
+  { value: 'doctor',  label: 'Doctor',       icon: 'bi-heart-pulse-fill',   desc: 'Queue, SHAP, teleconsult' },
   { value: 'asha',    label: 'ASHA Worker',  icon: 'bi-house-fill',         desc: 'Village visits & DOTS' },
   { value: 'admin',   label: 'Admin (NHM)',  icon: 'bi-graph-up-arrow',     desc: 'TB heatmaps & oversight' },
 ];
@@ -96,7 +96,7 @@ export default function SignupPage() {
               <label>Email address</label>
               <div className="auth-input-wrap">
                 <i className="bi-envelope-fill auth-icon" />
-                <input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.gov.in" />
+                <input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@lunglens.in" />
               </div>
             </div>
             <div className="auth-field">

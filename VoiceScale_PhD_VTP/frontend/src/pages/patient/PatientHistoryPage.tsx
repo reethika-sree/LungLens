@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import jsPDF from 'jspdf';
 import { useToast } from '../../components/ToastProvider';
 import { useAuth } from '../../contexts/AuthContext';
 import { patientApi, DotsCheckin, DotsStats } from '../../api/client';
@@ -71,7 +72,7 @@ export function PatientHistoryPage() {
       timeline.push({
         type: 'visit',
         date: createdAt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }),
-        label: 'PHC · AI Triage',
+        label: 'LungLens · AI Triage',
         title: `Initial consultation — ${record.tb_risk_level.toUpperCase()} risk`,
         detail: `AI TB risk ${record.tb_risk_score}%. Language: ${record.language || 'Unknown'}.`,
         tags: [`${record.tb_risk_level.toUpperCase()} Risk`, `TB risk ${record.tb_risk_score}%`, 'AI Triage'],
@@ -99,6 +100,17 @@ export function PatientHistoryPage() {
         detail: `Patient reported ${symptomCount} out of 13 symptoms.`,
         tags: [`${symptomCount}/13 symptoms`, 'Assessment complete'],
         dot: symptomCount > 5 ? 'var(--red)' : symptomCount > 2 ? 'var(--amber)' : 'var(--green)',
+      });
+    }
+    if (record.l2_pdf_name) {
+      timeline.push({
+        type: 'test',
+        date: createdAt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }),
+        label: 'L2 TB Detection',
+        title: `L2 diagnostic PDF synced (${record.l2_pdf_name})`,
+        detail: 'Multimodal Chest X-ray / Blood / GeneXpert L2 PDF report attached to medical record.',
+        tags: ['L2 Report', 'Synced'],
+        dot: 'var(--teal)',
       });
     }
     return timeline;
@@ -139,11 +151,151 @@ export function PatientHistoryPage() {
         result: 'Captured', cls: 'neg',
       });
     }
+    if (record.l2_pdf_name) {
+      out.push({
+        name: 'L2 Diagnostic PDF', date: new Date(record.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }),
+        result: 'Synced', cls: 'neg',
+      });
+    }
     return out;
   }).slice(0, 6);
 
   const dotsCellColor   = (c: DotsCheckin) => c.taken === null ? 'var(--bg3)' : c.taken ? 'var(--green)' : 'var(--red)';
   const dotsCellOpacity = (c: DotsCheckin) => c.taken === null ? 0.4 : c.taken ? 0.85 : 0.7;
+
+  const downloadHistoryPdf = () => {
+    try {
+      const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
+      const pageW = pdf.internal.pageSize.getWidth();
+      const margin = 16;
+      const contentW = pageW - margin * 2;
+      let y = 18;
+
+      const ensureSpace = (needed = 12) => {
+        if (y + needed > 280) {
+          pdf.addPage();
+          y = 18;
+        }
+      };
+
+      // Header bar
+      pdf.setFillColor(14, 22, 32);
+      pdf.rect(0, 0, pageW, 28, 'F');
+      pdf.setTextColor(0, 232, 181);
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(16);
+      pdf.text('LungLens', margin, 13);
+      pdf.setTextColor(232, 240, 250);
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(10);
+      pdf.text('Patient Clinical & DOTS History Report', margin, 20);
+      pdf.setFontSize(8.5);
+      pdf.text(`Generated: ${new Date().toLocaleString('en-IN')}`, pageW - margin, 20, { align: 'right' });
+
+      y = 38;
+      pdf.setTextColor(25, 35, 50);
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(13);
+      pdf.text(user?.full_name || 'Patient', margin, y);
+      y += 6;
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(9.5);
+      pdf.setTextColor(90, 100, 115);
+      pdf.text(`Email: ${user?.email || '—'}   |   Total Screenings: ${records.length}   |   Language: ${latestRecord?.language || 'English'}`, margin, y);
+      y += 8;
+
+      // Summary Box
+      pdf.setDrawColor(210, 220, 230);
+      pdf.setFillColor(246, 249, 252);
+      pdf.roundedRect(margin, y, contentW, 22, 2, 2, 'FD');
+      pdf.setTextColor(25, 35, 50);
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(9.5);
+      pdf.text(`Latest TB Risk: ${latestRecord?.tb_risk_score ?? 0}% (${(latestRecord?.tb_risk_level || 'pending').toUpperCase()})`, margin + 4, y + 8);
+      pdf.text(`Priority: ${latestRecord?.priority || 'P4'}`, margin + 95, y + 8);
+      pdf.text(`DOTS Adherence (30d): ${dotsStats.pct}% (${dotsStats.taken} taken, ${dotsStats.missed} missed)`, margin + 4, y + 16);
+      if (queueStatus?.in_queue) {
+        pdf.text(`Queue: #${queueStatus.position ?? queueStatus.queue_position} (~${queueStatus.estimated_wait_min ?? 5} min)`, margin + 95, y + 16);
+      }
+      y += 30;
+
+      // Test Results Section
+      ensureSpace(20);
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(11);
+      pdf.setTextColor(14, 116, 144);
+      pdf.text('Test & Diagnostic Summary', margin, y);
+      y += 5;
+      pdf.setDrawColor(200, 210, 220);
+      pdf.line(margin, y, pageW - margin, y);
+      y += 5;
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(9.5);
+      pdf.setTextColor(35, 45, 60);
+      if (tests.length === 0) {
+        pdf.text('No test results recorded yet.', margin, y);
+        y += 7;
+      } else {
+        tests.forEach((t) => {
+          ensureSpace(8);
+          pdf.text(`• ${t.name} (${t.date}): ${t.result}`, margin + 2, y);
+          y += 6;
+        });
+      }
+      y += 4;
+
+      // Visit Timeline Section
+      ensureSpace(20);
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(11);
+      pdf.setTextColor(14, 116, 144);
+      pdf.text('Visit & Screening Timeline', margin, y);
+      y += 5;
+      pdf.line(margin, y, pageW - margin, y);
+      y += 6;
+
+      if (visits.length === 0) {
+        pdf.setFont('helvetica', 'normal');
+        pdf.setFontSize(9.5);
+        pdf.setTextColor(90, 100, 115);
+        pdf.text('No consultation timeline entries yet.', margin, y);
+        y += 8;
+      } else {
+        visits.forEach((v) => {
+          const detailLines = pdf.splitTextToSize(v.detail || '', contentW - 6);
+          ensureSpace(14 + detailLines.length * 4.5);
+          pdf.setFont('helvetica', 'bold');
+          pdf.setFontSize(9.5);
+          pdf.setTextColor(25, 35, 50);
+          pdf.text(`${v.date}  ·  ${v.label}  —  ${v.title}`, margin + 2, y);
+          y += 5;
+          pdf.setFont('helvetica', 'normal');
+          pdf.setFontSize(9);
+          pdf.setTextColor(75, 85, 100);
+          pdf.text(detailLines, margin + 4, y);
+          y += detailLines.length * 4.5 + 3;
+        });
+      }
+
+      // Disclaimer Footer
+      ensureSpace(14);
+      y += 4;
+      pdf.setFontSize(8);
+      pdf.setTextColor(120, 130, 145);
+      const disc = pdf.splitTextToSize(
+        'Disclaimer: This summary is generated from LungLens screening and DOTS logs for clinical follow-up and does not replace confirmatory laboratory diagnosis.',
+        contentW
+      );
+      pdf.text(disc, margin, y);
+
+      const fileName = `LungLens_Patient_History_${new Date().toISOString().slice(0, 10)}.pdf`;
+      pdf.save(fileName);
+      showToast(`Downloaded ${fileName}`, 'var(--teal)', 'bi-file-earmark-pdf-fill');
+    } catch (err) {
+      console.error('History PDF export failed:', err);
+      showToast('Could not generate PDF history report', 'var(--red)', 'bi-exclamation-triangle');
+    }
+  };
 
   return (
     <RoleLayout activeNav="history" pageTitle="Health & DOTS Records">
@@ -162,13 +314,16 @@ export function PatientHistoryPage() {
                   <div className="vc-ph-sub">Complete clinical record · {user?.full_name || 'Loading...'}</div>
                 </div>
                 <div style={{ display:'flex', gap:8, flexWrap:'wrap' }}>
-                  {queueStatus?.queue_position && (
+                  {queueStatus?.in_queue && (queueStatus?.position || queueStatus?.queue_position) && (
                     <div style={{ display:'flex', alignItems:'center', gap:6, fontSize:12, color:'var(--amber)', background:'var(--amber-a)', border:'1px solid rgba(247,187,74,.2)', borderRadius:20, padding:'4px 12px' }}>
-                      <i className="bi-clock" /> Queue: #{queueStatus.queue_position} · ~{queueStatus.estimated_wait_time}
+                      <i className="bi-clock" /> Queue: #{queueStatus.position ?? queueStatus.queue_position} · ~{queueStatus.estimated_wait_time || `${Math.max(3, (queueStatus.position ?? 1) * 5)} min`}
                     </div>
                   )}
-                  <button className="vc-btn vc-btn-ghost vc-btn-sm" onClick={() => showToast('PDF downloaded','var(--teal)','bi-download')}>
-                    <i className="bi-download" /> Download
+                  <button
+                    className="vc-btn vc-btn-ghost vc-btn-sm"
+                    onClick={downloadHistoryPdf}
+                  >
+                    <i className="bi-download" /> Download PDF
                   </button>
                 </div>
               </div>

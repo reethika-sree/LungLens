@@ -1,28 +1,24 @@
 """
-VoiceCare PHC — AI ASHA Agent (LangGraph + LangChain + RAG + XGBoost)
+LungLens — AI ASHA Agent (LangGraph + LangChain + FAISS RAG + XGBoost + SHAP)
 File: backend/app/agents/asha_agent.py
 
 Architecture:
-  1. TriageAgent    — LangGraph StateGraph: symptom_intake → rag_lookup → risk_score → done
-  2. DOTSAgent      — AI-driven daily pill adherence tracking & WhatsApp nudges
-  3. FollowUpAgent  — Schedules callbacks, flags missed doses to doctor
-  4. RAGRetriever   — FAISS index over WHO TB Guidelines + RNTCP protocols
-  5. XGBoost ML     — Trained risk classifier (replaces weighted rules)
-
-Usage:
-    from app.agents.asha_agent import run_triage_agent
-    result = await run_triage_agent(session_id, language, message, state)
+  1. TriageAgent    — LangGraph / State-machine triage: symptom_intake → rag_lookup → risk_score → done
+  2. DOTSAgent      — Daily pill adherence tracking & escalation alerts
+  3. RAGRetriever   — FAISS vector index over WHO TB Guidelines + NTEP/RNTCP protocols
+  4. XGBoost + SHAP — Trained risk classifier with TreeExplainer feature attribution
 """
 
 import os
+import re
 import json
 import pickle
 import logging
-from typing import Optional
+from typing import Optional, Dict, Any, List
 from dataclasses import dataclass, field
 from pathlib import Path
 
-logger = logging.getLogger("voicecare.asha_agent")
+logger = logging.getLogger("lunglens.asha_agent")
 
 # ── Model paths ───────────────────────────────────────────────────────────────
 _ML_DIR      = Path(__file__).parent.parent.parent / "ml"
@@ -32,24 +28,40 @@ _FEAT_PATH   = _ML_DIR / "feature_cols.json"
 
 # ── Try importing LangGraph/LangChain ─────────────────────────────────────────
 try:
-    from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
+    from langchain_core.messages import HumanMessage, SystemMessage
     from langchain_anthropic import ChatAnthropic
-    from langgraph.graph import StateGraph, END
     LANGGRAPH_AVAILABLE = True
-    logger.info("LangGraph available — using full agent pipeline")
+    logger.info("LangGraph / LangChain-Anthropic available")
 except ImportError:
     LANGGRAPH_AVAILABLE = False
-    logger.warning("LangGraph not installed — pip install langgraph langchain-anthropic")
+    logger.warning("LangGraph/LangChain-Anthropic not installed — pip install langgraph langchain-anthropic")
 
-# ── Try importing RAG components ───────────────────────────────────────────────
+# ── Try importing FAISS & Text Splitter ───────────────────────────────────────
 try:
-    from langchain_community.vectorstores import FAISS
-    from langchain_community.embeddings import HuggingFaceEmbeddings
-    from langchain.text_splitter import RecursiveCharacterTextSplitter
-    RAG_AVAILABLE = True
+    import faiss
+    FAISS_AVAILABLE = True
 except ImportError:
-    RAG_AVAILABLE = False
-    logger.warning("RAG not installed — pip install faiss-cpu sentence-transformers langchain-community")
+    FAISS_AVAILABLE = False
+    logger.warning("faiss-cpu not installed — RAG will use term-relevance fallback")
+
+try:
+    from langchain_text_splitters import RecursiveCharacterTextSplitter
+except ImportError:
+    try:
+        from langchain.text_splitter import RecursiveCharacterTextSplitter
+    except ImportError:
+        RecursiveCharacterTextSplitter = None
+
+RAG_AVAILABLE = FAISS_AVAILABLE
+
+# ── Try importing SHAP ────────────────────────────────────────────────────────
+try:
+    import shap
+    SHAP_AVAILABLE = True
+except ImportError:
+    shap = None
+    SHAP_AVAILABLE = False
+    logger.warning("SHAP not installed — pip install shap")
 
 # ── Try importing XGBoost ──────────────────────────────────────────────────────
 try:
@@ -70,6 +82,7 @@ try:
 
     import xgboost as xgb
     import numpy as np
+    from sklearn.feature_extraction.text import TfidfVectorizer
     XGBOOST_AVAILABLE = True
     logger.info("XGBoost available")
 except ImportError:
@@ -105,7 +118,7 @@ PRIORITY CLASSIFICATION:
 DOTS (Directly Observed Treatment Short-course):
 - First-line: Rifampicin, Isoniazid, Pyrazinamide, Ethambutol (2RHZE/4RH)
 - ASHA worker role: daily pill observation, recording, reporting missed doses
-- If 3+ consecutive doses missed: escalate to PHC doctor immediately
+- If 3+ consecutive doses missed: escalate to doctor immediately
 
 AI ASHA AGENT REPLACEMENT CRITERIA:
 - DOTS adherence can be tracked via IVR call / WhatsApp voice message
@@ -121,15 +134,32 @@ DEFAULT_FEATURE_COLS = [
     "hiv_positive", "cough_phlegm", "night_sweats", "loss_appetite", "swollen_lymph",
 ]
 
-# ─── ML Model (XGBoost) ────────────────────────────────────────────────────────
-_xgb_model   = None
-_xgb_scaler  = None
+FEATURE_LABELS = {
+    "cough_weeks":     "Cough Duration (weeks)",
+    "night_fever":     "Evening / Night Fever",
+    "weight_loss":     "Unexplained Weight Loss",
+    "hemoptysis":      "Blood in Sputum (Hemoptysis)",
+    "dyspnea":         "Shortness of Breath",
+    "chest_pain":      "Chest Pain",
+    "contact_tb":      "Household / Close TB Contact",
+    "occupation_risk": "Occupational Dust / Silica Risk",
+    "hiv_positive":    "HIV-Positive / Immunocompromised",
+    "cough_phlegm":    "Productive Cough with Phlegm",
+    "night_sweats":    "Drenching Night Sweats",
+    "loss_appetite":   "Loss of Appetite",
+    "swollen_lymph":   "Swollen Lymph Nodes",
+}
+
+# ─── ML Model (XGBoost + TreeExplainer) ────────────────────────────────────────
+_xgb_model    = None
+_xgb_scaler   = None
+_shap_explainer = None
 _feature_cols = DEFAULT_FEATURE_COLS
 
 
 def _load_ml_model():
-    """Load XGBoost model + scaler from disk. Called once on first inference."""
-    global _xgb_model, _xgb_scaler, _feature_cols
+    """Load XGBoost model + scaler from disk and initialize SHAP TreeExplainer."""
+    global _xgb_model, _xgb_scaler, _shap_explainer, _feature_cols
 
     if not XGBOOST_AVAILABLE:
         logger.warning("XGBoost not available — falling back to weighted rules")
@@ -153,6 +183,13 @@ def _load_ml_model():
         if _FEAT_PATH.exists():
             with open(_FEAT_PATH) as f:
                 _feature_cols = json.load(f)
+
+        if SHAP_AVAILABLE:
+            try:
+                _shap_explainer = shap.TreeExplainer(_xgb_model)
+                logger.info("[SHAP] TreeExplainer initialized for L1 XGBoost model")
+            except Exception as se:
+                logger.warning(f"[SHAP] TreeExplainer init warning: {se}")
 
         logger.info(f"[ML] XGBoost model loaded from {_MODEL_PATH}")
         return True
@@ -233,37 +270,119 @@ TB_QUESTIONS = {
 }
 
 
-# ─── RAG Retriever ─────────────────────────────────────────────────────────────
-_rag_store = None
-_rag_chunks = None
+# ─── FAISS Vector RAG Retriever ────────────────────────────────────────────────
+_rag_store = None          # faiss IndexFlatIP when available
+_rag_chunks: Optional[List[str]] = None
+_rag_vectorizer = None     # local TF-IDF vectorizer backing FAISS offline
+_rag_hf_model = None       # optional local SentenceTransformer if cached
+_rag_backend: str = "uninitialized"
 
 
-def get_rag_context(query: str, k: int = 3) -> str:
-    global _rag_store, _rag_chunks
-    if not query:
-        return ""
-    if RAG_AVAILABLE and _rag_store is not None:
+def _build_chunks() -> List[str]:
+    if RecursiveCharacterTextSplitter is not None:
         try:
-            docs = _rag_store.similarity_search(query, k=k)
-            return "\n".join(d.page_content for d in docs)
+            splitter = RecursiveCharacterTextSplitter(chunk_size=320, chunk_overlap=40)
+            chunks = splitter.split_text(TB_GUIDELINES_TEXT.strip())
+            if chunks:
+                return chunks
+        except Exception:
+            pass
+    return [p.strip() for p in TB_GUIDELINES_TEXT.strip().split("\n\n") if p.strip()]
+
+
+def _init_rag_store() -> None:
+    """Initialize FAISS vector index over WHO/RNTCP guidelines (local cache or dense TF-IDF)."""
+    global _rag_store, _rag_chunks, _rag_vectorizer, _rag_hf_model, _rag_backend
+    if _rag_chunks is not None and (_rag_store is not None or not FAISS_AVAILABLE):
+        return
+
+    _rag_chunks = _build_chunks()
+    if not FAISS_AVAILABLE or not XGBOOST_AVAILABLE:
+        _rag_backend = "term-overlap-fallback"
+        return
+
+    # 1. Try locally cached SentenceTransformer without importing transformers unless cached
+    _hf_cache = Path.home() / ".cache" / "huggingface" / "hub" / "models--sentence-transformers--all-MiniLM-L6-v2"
+    if _hf_cache.exists() or os.environ.get("LUNGLENS_ENABLE_HF_DOWNLOAD") == "1":
+        try:
+            from sentence_transformers import SentenceTransformer
+            hf_model = SentenceTransformer("all-MiniLM-L6-v2", local_files_only=not os.environ.get("LUNGLENS_ENABLE_HF_DOWNLOAD") == "1")
+            embs = hf_model.encode(_rag_chunks, normalize_embeddings=True)
+            embs = np.asarray(embs, dtype="float32")
+            index = faiss.IndexFlatIP(embs.shape[1])
+            index.add(embs)
+            _rag_hf_model = hf_model
+            _rag_store = index
+            _rag_backend = "faiss+sentence-transformers(cached)"
+            logger.info("[RAG] FAISS index initialized with all-MiniLM-L6-v2 (%d chunks)", len(_rag_chunks))
+            return
         except Exception:
             pass
 
-    if _rag_chunks is None:
-        if RAG_AVAILABLE:
-            try:
-                splitter = RecursiveCharacterTextSplitter(chunk_size=300, chunk_overlap=50)
-                _rag_chunks = splitter.split_text(TB_GUIDELINES_TEXT)
-            except Exception:
-                _rag_chunks = [p.strip() for p in TB_GUIDELINES_TEXT.split("\n\n") if p.strip()]
-        else:
-            _rag_chunks = [p.strip() for p in TB_GUIDELINES_TEXT.split("\n\n") if p.strip()]
+    # 2. Deterministic offline L2-normalized dense TF-IDF index in FAISS IndexFlatIP
+    try:
+        vec = TfidfVectorizer(ngram_range=(1, 2), lowercase=True)
+        mat = vec.fit_transform(_rag_chunks).toarray().astype("float32")
+        norms = np.linalg.norm(mat, axis=1, keepdims=True)
+        norms[norms == 0] = 1.0
+        mat = mat / norms
+        index = faiss.IndexFlatIP(mat.shape[1])
+        index.add(mat)
+        _rag_vectorizer = vec
+        _rag_store = index
+        _rag_backend = "faiss+tfidf-dense"
+        logger.info("[RAG] FAISS IndexFlatIP initialized with TF-IDF vectors (%d chunks)", len(_rag_chunks))
+    except Exception as e:
+        _rag_store = None
+        _rag_backend = "term-overlap-fallback"
+        logger.warning("[RAG] FAISS init failed (%s) — using term-overlap fallback", e)
 
-    # High-speed term-relevance retrieval (works 100% offline with zero external network latency)
-    import re
+
+def get_rag_status() -> dict:
+    _init_rag_store()
+    return {
+        "faiss_available": FAISS_AVAILABLE,
+        "backend": _rag_backend,
+        "num_chunks": len(_rag_chunks or []),
+    }
+
+
+def get_rag_context(query: str, k: int = 3) -> str:
+    """Retrieve top-k WHO/RNTCP guideline passages via FAISS similarity search (with keyword fallback)."""
+    global _rag_store, _rag_chunks
+    if not query:
+        return ""
+    _init_rag_store()
+
+    if _rag_store is not None and _rag_chunks:
+        try:
+            k_eff = min(k, len(_rag_chunks))
+            if _rag_hf_model is not None:
+                q_vec = np.asarray(_rag_hf_model.encode([query], normalize_embeddings=True), dtype="float32")
+                _, indices = _rag_store.search(q_vec, k_eff)
+                docs = [_rag_chunks[int(idx)] for idx in indices[0] if 0 <= int(idx) < len(_rag_chunks)]
+                if docs:
+                    return "\n".join(docs)
+            elif _rag_vectorizer is not None:
+                q_mat = _rag_vectorizer.transform([query]).toarray().astype("float32")
+                q_norm = np.linalg.norm(q_mat, axis=1, keepdims=True)
+                q_norm[q_norm == 0] = 1.0
+                q_mat = q_mat / q_norm
+                scores, indices = _rag_store.search(q_mat, k_eff)
+                docs = [
+                    _rag_chunks[int(idx)]
+                    for sc, idx in zip(scores[0], indices[0])
+                    if 0 <= int(idx) < len(_rag_chunks) and sc > 0
+                ]
+                if docs:
+                    return "\n".join(docs)
+        except Exception as e:
+            logger.warning("[RAG] FAISS query failed (%s) — using term-overlap fallback", e)
+
+    # Term-relevance fallback when FAISS returns 0 dense hits or is unavailable
     q_words = set(re.findall(r'\w+', query.lower()))
     scored_chunks = []
-    for chunk in _rag_chunks:
+    for chunk in (_rag_chunks or []):
         c_words = set(re.findall(r'\w+', chunk.lower()))
         overlap = len(q_words & c_words)
         if overlap > 0:
@@ -274,12 +393,32 @@ def get_rag_context(query: str, k: int = 3) -> str:
     return _rag_chunks[0] if _rag_chunks else ""
 
 
-# ─── LLM Symptom Extractor ─────────────────────────────────────────────────────
-async def llm_extract_symptoms(message: str, existing: dict, rag_context: str = "") -> dict:
-    if not LANGGRAPH_AVAILABLE or not os.environ.get("ANTHROPIC_API_KEY"):
-        return _keyword_extract(message, existing)
+# Initialize RAG index non-fatally on import
+_init_rag_store()
+
+
+# ─── LLM Symptom Extractor (Anthropic Claude + Safe Fallback) ─────────────────
+def _get_anthropic_api_key() -> tuple[str, str]:
+    key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+    model = os.environ.get("CLAUDE_MODEL", "claude-3-5-haiku-20241022").strip()
     try:
-        llm = ChatAnthropic(model="claude-3-5-haiku-20241022", max_tokens=500)
+        from app.core.config import get_settings
+        s = get_settings()
+        if getattr(s, "ANTHROPIC_API_KEY", ""):
+            key = s.ANTHROPIC_API_KEY.strip()
+        if getattr(s, "CLAUDE_MODEL", ""):
+            model = s.CLAUDE_MODEL.strip()
+    except Exception:
+        pass
+    return key, model
+
+
+async def llm_extract_symptoms(message: str, existing: dict, rag_context: str = "", language: str = "English") -> dict:
+    api_key, claude_model = _get_anthropic_api_key()
+    if not LANGGRAPH_AVAILABLE or not api_key:
+        return _keyword_extract(message, existing, language)
+    try:
+        llm = ChatAnthropic(model=claude_model, api_key=api_key, max_tokens=500)
         system = f"""You are a medical symptom extractor for TB triage.
 Extract symptoms from patient messages and return ONLY valid JSON.
 
@@ -308,7 +447,7 @@ Only update fields mentioned in the new message."""
 
         response = await llm.ainvoke([
             SystemMessage(content=system),
-            HumanMessage(content=f"Patient said: {message}"),
+            HumanMessage(content=f"Patient said ({language}): {message}"),
         ])
         text = response.content.strip().replace("```json", "").replace("```", "").strip()
         extracted = json.loads(text)
@@ -318,8 +457,8 @@ Only update fields mentioned in the new message."""
                 merged[k] = v
         return merged
     except Exception as e:
-        logger.warning("LLM extraction failed (%s) — keyword fallback", e)
-        return _keyword_extract(message, existing)
+        logger.warning("LLM extraction failed (%s) — multilingual NLP fallback", e)
+        return _keyword_extract(message, existing, language)
 
 
 # ─── Multilingual Negation & Keyword Symptom Extraction ───────────────────────
@@ -439,11 +578,101 @@ def _is_negated_in_clause(clause: str, match_pos: int, match_len: int) -> bool:
 
 from app.nlp.dialogue import extract_symptoms_from_speech, DynamicDialogueManager, parse_direct_answer
 
+def _is_truthy(v) -> Optional[bool]:
+    if v is None or v == "":
+        return None
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, (int, float)):
+        return v != 0
+    s = str(v).strip().lower()
+    if s in ("yes", "true", "1", "y", "positive", "present"):
+        return True
+    if s in ("no", "false", "0", "n", "negative", "absent"):
+        return False
+    return None
+
+
+def normalize_symptoms(symptoms: Optional[dict]) -> dict:
+    """
+    Canonicalize both PatientQuestionsPage camelCase answers and dialogue/API snake_case
+    symptom dicts into the 13-feature XGBoost schema.
+    """
+    src = dict(symptoms or {})
+    out: Dict[str, Any] = {}
+
+    def _pick(*keys) -> Optional[bool]:
+        saw_false = False
+        for k in keys:
+            if k in src:
+                val = _is_truthy(src[k])
+                if val is True:
+                    return True
+                if val is False:
+                    saw_false = True
+        return False if saw_false else None
+
+    mapping = {
+        "night_fever":     ("night_fever", "fever"),
+        "weight_loss":     ("weight_loss", "weightLoss"),
+        "hemoptysis":      ("hemoptysis", "coughingBlood", "sputumBlood", "coughing_blood", "sputum_blood"),
+        "dyspnea":         ("dyspnea", "shortnessBreath", "shortness_breath"),
+        "chest_pain":      ("chest_pain", "chestPain"),
+        "contact_tb":      ("contact_tb", "contactTb"),
+        "occupation_risk": ("occupation_risk", "occupationRisk"),
+        "hiv_positive":    ("hiv_positive", "hivPositive"),
+        "cough_phlegm":    ("cough_phlegm", "coughPhlegm"),
+        "night_sweats":    ("night_sweats", "nightSweats"),
+        "loss_appetite":   ("loss_appetite", "lossAppetite"),
+        "swollen_lymph":   ("swollen_lymph", "swollenLymph", "lumpsArmpitsNeck"),
+    }
+
+    for canon, keys in mapping.items():
+        val = _pick(*keys)
+        if val is not None:
+            out[canon] = val
+
+    # Handle cough_weeks from numeric, qualitative, or camelCase questionnaire keys
+    cw = src.get("cough_weeks") if "cough_weeks" in src else src.get("coughWeeks")
+    if cw is not None and cw != "":
+        out["cough_weeks"] = cw
+    elif out.get("cough_phlegm") is True:
+        # Productive cough reported on form without explicit duration: use presumptive 2w threshold
+        out["cough_weeks"] = 2
+    elif out.get("cough_phlegm") is False:
+        out["cough_weeks"] = 0
+
+    return out
+
+
 def _keyword_extract(message: str, existing: dict, language: str = "English") -> dict:
-    return extract_symptoms_from_speech(message, existing, language)
+    updated = extract_symptoms_from_speech(message, existing, language)
+    # Additional clause check for Tamil / Kannada / fallback transliterations
+    clauses = re.split(r"[,;\.\n!\?]|(?:\b(?:but|however|and|while)\b)", message or "", flags=re.IGNORECASE)
+    for clause in clauses:
+        cl = clause.lower().strip()
+        if not cl:
+            continue
+        for kw in _COUGH_KEYWORDS:
+            pos = cl.find(kw.lower())
+            if pos != -1:
+                if _is_negated_in_clause(cl, pos, len(kw)):
+                    updated["cough_weeks"] = 0
+                elif updated.get("cough_weeks") is None:
+                    updated["cough_weeks"] = "mentioned_unknown_duration"
+                break
+        for sym_key, terms in _SYMPTOM_LEXICON.items():
+            if sym_key in updated and updated[sym_key] is not None:
+                continue
+            for term in terms:
+                pos = cl.find(term.lower())
+                if pos != -1:
+                    updated[sym_key] = not _is_negated_in_clause(cl, pos, len(term))
+                    break
+    return updated
 
 
-# ─── Risk Scorer: XGBoost first, weighted rules fallback ──────────────────────
+# ─── Risk Scorer & SHAP Explainability ────────────────────────────────────────
 def _safe_cough_weeks(v) -> float:
     """Safely convert numeric or qualitative cough duration values to weeks."""
     if v is None or v is False:
@@ -461,62 +690,164 @@ def _safe_cough_weeks(v) -> float:
 
 
 def symptom_dict_to_vector(symptoms: dict) -> list:
-    """Convert symptom dict → ordered feature vector for XGBoost inference."""
+    """Convert symptom dict → ordered 13-feature vector for XGBoost inference."""
+    norm = normalize_symptoms(symptoms)
     def _bool(v):
         if v is True or v == "yes" or v == 1:
             return 1.0
         return 0.0
 
     return [
-        _safe_cough_weeks(symptoms.get("cough_weeks")),
-        _bool(symptoms.get("night_fever")),
-        _bool(symptoms.get("weight_loss")),
-        _bool(symptoms.get("hemoptysis")),
-        _bool(symptoms.get("dyspnea")),
-        _bool(symptoms.get("chest_pain")),
-        _bool(symptoms.get("contact_tb")),
-        _bool(symptoms.get("occupation_risk")),
-        _bool(symptoms.get("hiv_positive")),
-        _bool(symptoms.get("cough_phlegm")),
-        _bool(symptoms.get("night_sweats")),
-        _bool(symptoms.get("loss_appetite")),
-        _bool(symptoms.get("swollen_lymph")),
+        _safe_cough_weeks(norm.get("cough_weeks")),
+        _bool(norm.get("night_fever")),
+        _bool(norm.get("weight_loss")),
+        _bool(norm.get("hemoptysis")),
+        _bool(norm.get("dyspnea")),
+        _bool(norm.get("chest_pain")),
+        _bool(norm.get("contact_tb")),
+        _bool(norm.get("occupation_risk")),
+        _bool(norm.get("hiv_positive")),
+        _bool(norm.get("cough_phlegm")),
+        _bool(norm.get("night_sweats")),
+        _bool(norm.get("loss_appetite")),
+        _bool(norm.get("swollen_lymph")),
     ]
 
 
-def compute_risk_score(symptoms: dict) -> tuple:
+def compute_shap_explanation(symptoms: dict) -> dict:
     """
-    Returns (risk_percentage: float, priority: str)
+    Compute per-feature SHAP contributions using shap.TreeExplainer on the trained XGBoost model.
+    Returns base_value, sorted feature contributions, and attribution method.
+    """
+    norm = normalize_symptoms(symptoms)
+    vector = symptom_dict_to_vector(norm)
 
-    Uses XGBoost model if available, falls back to weighted rules.
-    Priority: P1 (Critical) > P2 (High) > P3 (Moderate) > P4 (Low)
+    if _ml_loaded and _xgb_model is not None and SHAP_AVAILABLE:
+        try:
+            global _shap_explainer
+            if _shap_explainer is None:
+                _shap_explainer = shap.TreeExplainer(_xgb_model)
+
+            X = np.array([vector], dtype=np.float32)
+            X_scaled = _xgb_scaler.transform(X) if _xgb_scaler is not None else X
+            raw_shap = _shap_explainer.shap_values(X_scaled)
+
+            if isinstance(raw_shap, list):
+                sv = np.asarray(raw_shap[1] if len(raw_shap) > 1 else raw_shap[0])[0]
+            else:
+                arr = np.asarray(raw_shap)
+                if arr.ndim == 3:
+                    sv = arr[0, :, 1]
+                elif arr.ndim == 2:
+                    sv = arr[0]
+                else:
+                    sv = arr.flatten()
+
+            ev = _shap_explainer.expected_value
+            if isinstance(ev, (list, np.ndarray)):
+                ev_arr = np.asarray(ev).flatten()
+                base_val = float(ev_arr[1] if len(ev_arr) > 1 else ev_arr[0])
+            else:
+                base_val = float(ev)
+
+            total_abs = float(np.sum(np.abs(sv))) or 1.0
+            contributions = []
+            for idx, feat in enumerate(_feature_cols):
+                val = vector[idx] if idx < len(vector) else 0.0
+                s_val = float(sv[idx]) if idx < len(sv) else 0.0
+                contributions.append({
+                    "feature": feat,
+                    "label": FEATURE_LABELS.get(feat, feat),
+                    "value": val,
+                    "present": bool(val > 0),
+                    "shap_value": round(s_val, 4),
+                    "abs_shap": round(abs(s_val), 4),
+                    "contribution_pct": round(abs(s_val) / total_abs * 100.0, 1),
+                    "direction": "increases_risk" if s_val > 0.001 else ("reduces_risk" if s_val < -0.001 else "neutral"),
+                })
+
+            contributions.sort(key=lambda c: c["abs_shap"], reverse=True)
+            return {
+                "method": "shap.TreeExplainer",
+                "base_value": round(base_val, 4),
+                "contributions": contributions,
+            }
+        except Exception as e:
+            logger.warning(f"[SHAP] TreeExplainer calculation failed: {e}")
+
+    # Deterministic fallback when SHAP or model is unavailable
+    fallback_weights = [0.28, 0.14, 0.12, 0.25, 0.08, 0.06, 0.15, 0.09, 0.18, 0.05, 0.08, 0.06, 0.10]
+    contributions = []
+    raw_scores = []
+    for idx, feat in enumerate(_feature_cols):
+        val = vector[idx] if idx < len(vector) else 0.0
+        w = fallback_weights[idx] if idx < len(fallback_weights) else 0.05
+        signed = (min(val / 4.0, 2.0) * w) if val > 0 else (-0.35 * w)
+        raw_scores.append(signed)
+    total_abs = sum(abs(x) for x in raw_scores) or 1.0
+    for idx, feat in enumerate(_feature_cols):
+        val = vector[idx] if idx < len(vector) else 0.0
+        s_val = raw_scores[idx]
+        contributions.append({
+            "feature": feat,
+            "label": FEATURE_LABELS.get(feat, feat),
+            "value": val,
+            "present": bool(val > 0),
+            "shap_value": round(s_val, 4),
+            "abs_shap": round(abs(s_val), 4),
+            "contribution_pct": round(abs(s_val) / total_abs * 100.0, 1),
+            "direction": "increases_risk" if s_val > 0 else "reduces_risk",
+        })
+    contributions.sort(key=lambda c: c["abs_shap"], reverse=True)
+    return {
+        "method": "rule-weight-fallback",
+        "base_value": 0.0,
+        "contributions": contributions,
+    }
+
+
+def compute_risk_score_detailed(symptoms: dict) -> dict:
+    """
+    Full TB triage risk inference + real probability confidence + TreeExplainer SHAP.
     """
     global _xgb_model, _xgb_scaler, _ml_loaded
+    norm = normalize_symptoms(symptoms)
 
-    # ── XGBoost inference ──────────────────────────────────────────────────────
     if _ml_loaded and _xgb_model is not None:
         try:
-            vector = symptom_dict_to_vector(symptoms)
-            X      = np.array([vector], dtype=np.float32)
+            vector = symptom_dict_to_vector(norm)
+            X = np.array([vector], dtype=np.float32)
             if _xgb_scaler is not None:
                 X = _xgb_scaler.transform(X)
-            proba = _xgb_model.predict_proba(X)[0][1]
-            pct   = round(float(proba) * 100, 1)
+            proba = float(_xgb_model.predict_proba(X)[0][1])
+            pct = round(proba * 100, 1)
+            confidence = round(max(proba, 1.0 - proba), 4)
 
-            # Priority from probability
-            if symptoms.get("hemoptysis"):          priority = "P1"
-            elif pct >= 65:                         priority = "P1"
-            elif pct >= 42:                         priority = "P2"
-            elif pct >= 22:                         priority = "P3"
-            else:                                   priority = "P4"
+            if norm.get("hemoptysis"):
+                priority = "P1"
+            elif pct >= 65:
+                priority = "P1"
+            elif pct >= 42:
+                priority = "P2"
+            elif pct >= 22:
+                priority = "P3"
+            else:
+                priority = "P4"
 
-            logger.info(f"[ML] XGBoost risk: {pct}% → {priority}")
-            return pct, priority
-
+            shap_info = compute_shap_explanation(norm)
+            logger.info(f"[ML] XGBoost risk: {pct}% (conf {confidence:.2%}) → {priority}")
+            return {
+                "risk_score": pct,
+                "probability": round(proba, 4),
+                "confidence": confidence,
+                "priority": priority,
+                "ml_model": "XGBoost (13-feature synthetic WHO-criteria classifier)",
+                "normalized_symptoms": norm,
+                "shap": shap_info,
+            }
         except Exception as e:
-            logger.warning(f"[ML] XGBoost inference failed: {e} — falling back to rules")
+            logger.warning(f"[ML] XGBoost inference failed: {e} — falling back to weighted rules")
 
-    # ── Weighted rules fallback ────────────────────────────────────────────────
     weights = {
         "cough_weeks":      lambda v: min(_safe_cough_weeks(v) / 8.0, 1.0) * 2.0 if _safe_cough_weeks(v) > 0 else 0,
         "night_fever":      lambda v: 1.8 if v else 0,
@@ -532,15 +863,39 @@ def compute_risk_score(symptoms: dict) -> tuple:
         "loss_appetite":    lambda v: 0.8 if v else 0,
         "swollen_lymph":    lambda v: 1.2 if v else 0,
     }
-    score     = sum(fn(symptoms.get(k)) for k, fn in weights.items())
+    score = sum(fn(norm.get(k)) for k, fn in weights.items())
     max_score = 17.4
-    pct       = round(min(score / max_score, 1.0) * 100, 1)
+    proba = min(score / max_score, 1.0)
+    pct = round(proba * 100, 1)
+    confidence = round(max(proba, 1.0 - proba), 4)
 
-    if symptoms.get("hemoptysis"):  return pct, "P1"
-    if pct >= 60:                   return pct, "P1"
-    elif pct >= 40:                 return pct, "P2"
-    elif pct >= 22:                 return pct, "P3"
-    else:                           return pct, "P4"
+    if norm.get("hemoptysis") or pct >= 60:
+        priority = "P1"
+    elif pct >= 40:
+        priority = "P2"
+    elif pct >= 22:
+        priority = "P3"
+    else:
+        priority = "P4"
+
+    return {
+        "risk_score": pct,
+        "probability": round(proba, 4),
+        "confidence": confidence,
+        "priority": priority,
+        "ml_model": "Weighted Clinical Rules Fallback",
+        "normalized_symptoms": norm,
+        "shap": compute_shap_explanation(norm),
+    }
+
+
+def compute_risk_score(symptoms: dict) -> tuple:
+    """
+    Backwards-compatible wrapper returning (risk_percentage: float, priority: str).
+    Priority: P1 (Critical) > P2 (High) > P3 (Moderate) > P4 (Low)
+    """
+    res = compute_risk_score_detailed(symptoms)
+    return res["risk_score"], res["priority"]
 
 
 # ─── DOTS Agent ────────────────────────────────────────────────────────────────
@@ -630,22 +985,27 @@ async def run_triage_agent(
     # Initial start
     if message == "__START__":
         initial_greetings = {
-            "English": "Hello! I am your AI health assistant. Please describe how you are feeling and what symptoms you have been experiencing.",
-            "Telugu": "నమస్కారం! నేను మీ AI ఆరోగ్య సహాయకుడిని. మీకు ఎలాంటి ఆరోగ్య సమస్యలు లేదా లక్షణాలు ఉన్నాయో దయచేసి చెప్పండి.",
-            "Hindi": "नमस्ते! मैं आपका AI स्वास्थ्य सहायक हूं। कृपया बताएं कि आप कैसा महसूस कर रहे हैं और आपको क्या लक्षण हैं।"
+            "English": "Hello! I am LungLens AI, your health assistant. Please describe how you are feeling and what symptoms you have been experiencing.",
+            "Telugu": "నమస్కారం! నేను LungLens AI, మీ ఆరోగ్య సహాయకుడిని. మీకు ఎలాంటి ఆరోగ్య సమస్యలు లేదా లక్షణాలు ఉన్నాయో దయచేసి చెప్పండి.",
+            "Hindi": "नमस्ते! मैं LungLens AI, आपका स्वास्थ्य सहायक हूं। कृपया बताएं कि आप कैसा महसूस कर रहे हैं और आपको क्या लक्षण हैं।",
+            "Tamil": "வணக்கம்! நான் LungLens AI. உங்களுக்கு என்ன அறிகுறிகள் அல்லது உடல்நலப் பிரச்சனைகள் உள்ளன என்பதை கூறுங்கள்.",
+            "Kannada": "ನಮಸ್ಕಾರ! ನಾನು LungLens AI. ನಿಮಗೆ ಯಾವ ಲಕ್ಷಣಗಳು ಅಥವಾ ಆರೋಗ್ಯ ಸಮಸ್ಯೆಗಳಿವೆ ಎಂದು ದಯವಿಟ್ಟು ತಿಳಿಸಿ.",
         }
         greeting = initial_greetings.get(language, initial_greetings["English"])
+        rag_intro = get_rag_context("TB screening cough fever initial intake guidelines", k=1)
         return {
             "reply":       greeting,
             "reply_local": greeting,
             "audio_b64":   "",
+            "rag_context": rag_intro,
             "triage_state": {
-                "symptoms":      {},
-                "asked_targets": ["initial"],
+                "symptoms":       {},
+                "asked_targets":  ["initial"],
                 "current_target": None,
-                "rounds":        0,
-                "done":          False,
-                "ml_model":      "XGBoost" if _ml_loaded else "weighted-rules",
+                "rounds":         0,
+                "questionIndex":  0,
+                "done":           False,
+                "ml_model":       "XGBoost" if _ml_loaded else "weighted-rules",
             },
         }
 
@@ -655,8 +1015,17 @@ async def run_triage_agent(
         if is_clear and val is not None:
             symptoms[current_target] = val
 
-    # Also extract any free-text symptoms mentioned in this message
-    symptoms = extract_symptoms_from_speech(message, symptoms, language)
+    # Retrieve relevant WHO/NTEP guideline snippet via FAISS RAG
+    active_keys = [k for k, v in symptoms.items() if v is True or (isinstance(v, (int, float)) and v > 0)]
+    rag_query = f"{message} {' '.join(active_keys)}".strip()
+    rag_context = get_rag_context(rag_query, k=2)
+
+    # Extract symptoms using Claude (when API key configured) + multilingual clause-negation NLP
+    api_key, _ = _get_anthropic_api_key()
+    if api_key and LANGGRAPH_AVAILABLE:
+        symptoms = await llm_extract_symptoms(message, symptoms, rag_context=rag_context, language=language)
+    else:
+        symptoms = _keyword_extract(message, symptoms, language)
     rounds += 1
 
     # Check if session has collected sufficient clinical information
@@ -664,25 +1033,27 @@ async def run_triage_agent(
     next_q_info = None if is_done else DynamicDialogueManager.select_next_question(symptoms, asked_targets, language)
 
     if is_done or not next_q_info:
-        risk_pct, priority = compute_risk_score(symptoms)
+        detailed = compute_risk_score_detailed(symptoms)
+        risk_pct = detailed["risk_score"]
+        priority = detailed["priority"]
 
         reply_map = {
             "P1": (
                 f"⚠️ Based on your symptoms, you have been assigned **{priority} — CRITICAL** priority "
                 f"({risk_pct:.0f}% TB risk). Please see the doctor immediately. "
-                f"A sputum smear and chest X-ray will be arranged urgently."
+                f"A sputum smear / GeneXpert test and chest X-ray will be arranged urgently."
             ),
             "P2": (
                 f"Based on your symptoms, you have **{priority} — HIGH** priority ({risk_pct:.0f}% TB risk). "
-                f"You will be seen shortly. Sputum testing will be arranged."
+                f"You will be seen shortly. Sputum / diagnostic testing will be arranged."
             ),
             "P3": (
                 f"You have **{priority} — MODERATE** risk ({risk_pct:.0f}%). "
-                f"Please register at the front desk for sputum testing."
+                f"Please register at the front desk for clinical evaluation and sputum testing."
             ),
             "P4": (
                 f"You have **{priority} — LOW** risk ({risk_pct:.0f}%). "
-                f"Please register for a routine check-up. Continue monitoring symptoms."
+                f"Please register for a routine check-up and continue monitoring symptoms."
             ),
         }
         reply = reply_map.get(priority, reply_map["P4"])
@@ -691,15 +1062,19 @@ async def run_triage_agent(
             "reply":       reply,
             "reply_local": reply,
             "audio_b64":   "",
+            "rag_context": rag_context,
             "triage_state": {
-                "symptoms":      symptoms,
-                "asked_targets": asked_targets,
+                "symptoms":       detailed["normalized_symptoms"] or symptoms,
+                "asked_targets":  asked_targets,
                 "current_target": None,
-                "rounds":        rounds,
-                "done":          True,
-                "riskScore":     risk_pct,
-                "priority":      priority,
-                "ml_model":      "XGBoost" if _ml_loaded else "weighted-rules",
+                "rounds":         rounds,
+                "questionIndex":  rounds,
+                "done":           True,
+                "riskScore":      risk_pct,
+                "priority":       priority,
+                "confidence":     detailed["confidence"],
+                "ml_model":       detailed["ml_model"],
+                "shap_values":    detailed["shap"]["contributions"],
             },
         }
 
@@ -715,12 +1090,14 @@ async def run_triage_agent(
         "reply":       q_text,
         "reply_local": q_text,
         "audio_b64":   "",
+        "rag_context": rag_context,
         "triage_state": {
-            "symptoms":      symptoms,
-            "asked_targets": new_asked,
+            "symptoms":       symptoms,
+            "asked_targets":  new_asked,
             "current_target": q_target,
-            "rounds":        rounds,
-            "done":          False,
-            "ml_model":      "XGBoost" if _ml_loaded else "weighted-rules",
+            "rounds":         rounds,
+            "questionIndex":  rounds,
+            "done":           False,
+            "ml_model":       "XGBoost" if _ml_loaded else "weighted-rules",
         },
     }

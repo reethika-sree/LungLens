@@ -597,7 +597,7 @@ export default function ProfilePage() {
             { label: 'Total Patients',  val: loading ? '…' : analytics?.total_patients ?? '—', icon: 'bi-people-fill',              color: 'var(--teal)'   },
             { label: 'Total Users',     val: loading ? '…' : analytics?.total_users    ?? '—', icon: 'bi-person-badge-fill',         color: 'var(--purple)' },
             { label: 'High Risk (P1)',  val: loading ? '…' : analytics?.high_risk      ?? '—', icon: 'bi-exclamation-triangle-fill', color: 'var(--red)'    },
-            { label: 'Active PHCs',     val: loading ? '…' : analytics?.active_phcs    ?? '5', icon: 'bi-hospital-fill',             color: 'var(--amber)'  },
+            { label: 'Active Centers',  val: loading ? '…' : analytics?.active_phcs    ?? '5', icon: 'bi-hospital-fill',             color: 'var(--amber)'  },
           ].map(s => (
             <div key={s.label} style={{ background: 'var(--bg2)', border: '1px solid var(--border)', borderRadius: 14, padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: 6 }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -649,7 +649,7 @@ export default function ProfilePage() {
   };
 
   const ROLE_META: Record<string, { color: string; label: string; icon: string }> = {
-    doctor:  { color: 'var(--purple)', label: 'PHC Doctor',  icon: 'bi-heart-pulse-fill' },
+    doctor:  { color: 'var(--purple)', label: 'Doctor',      icon: 'bi-heart-pulse-fill' },
     patient: { color: 'var(--blue)',   label: 'Patient',     icon: 'bi-person-fill' },
     asha:    { color: 'var(--teal)',   label: 'ASHA Worker', icon: 'bi-house-fill' },
     admin:   { color: 'var(--amber)',  label: 'Admin (NHM)', icon: 'bi-graph-up-arrow' },

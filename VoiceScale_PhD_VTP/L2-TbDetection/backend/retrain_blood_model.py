@@ -12,7 +12,7 @@ This script replaces it with a fresh sklearn Pipeline (StandardScaler
 + XGBoost) trained on synthetic blood-marker data.
 
 Usage (run from the backend folder):
-    cd VoiceCare-PHC/L2-TbDetection/backend
+    cd LungLens/VoiceScale_PhD_VTP/L2-TbDetection/backend
     python retrain_blood_model.py
 """
 
@@ -113,6 +113,14 @@ def main():
         )),
     ])
 
+    from sklearn.model_selection import StratifiedKFold, cross_val_score
+    cv_auc = cross_val_score(
+        pipeline, X_train, y_train,
+        cv=StratifiedKFold(n_splits=5, shuffle=True, random_state=42),
+        scoring="roc_auc", n_jobs=1,
+    )
+    print(f"5-Fold CV ROC-AUC (synthetic blood data): {cv_auc.mean():.4f} ± {cv_auc.std():.4f}")
+
     print("Training pipeline …")
     pipeline.fit(X_train, y_train)
 
@@ -120,7 +128,8 @@ def main():
     y_proba = pipeline.predict_proba(X_test)[:, 1]
     y_pred  = pipeline.predict(X_test)
     auc     = roc_auc_score(y_test, y_proba)
-    print(f"\nTest ROC-AUC : {auc:.4f}")
+    print(f"\nSynthetic Test ROC-AUC : {auc:.4f}")
+    print("[NOTE] Trained on synthetic biomarker distributions; not clinically validated.")
     print(classification_report(y_test, y_pred, target_names=["Normal", "TB"]))
 
     # Save

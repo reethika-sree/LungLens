@@ -1,5 +1,5 @@
 """
-VoiceCare PHC — Dynamic Medical Dialogue & Question Generation Engine
+LungLens — Dynamic Medical Dialogue & Question Generation Engine
 Intelligently drives clinical triage interactions based on patient speech content.
 Never asks repetitive or already-answered questions.
 Supports Telugu, Hindi, and English.
@@ -15,7 +15,7 @@ from app.nlp.lexicon import (
     DURATION_UNITS,
 )
 
-logger = logging.getLogger("voicecare.dialogue")
+logger = logging.getLogger("lunglens.dialogue")
 
 # ─── Clinical Question Bank (Targeted per symptom) ─────────────────────────────
 DYNAMIC_QUESTION_BANK = {
@@ -25,7 +25,9 @@ DYNAMIC_QUESTION_BANK = {
         "questions": {
             "English": "How long have you had this cough? (e.g. 2 weeks, 1 month, several days)",
             "Telugu": "మీకు ఎంత కాలం నుండి దగ్గు వస్తోంది? (ఉదాహరణకు 2 వారాలు, 1 నెల, లేదా కొన్ని రోజులు)",
-            "Hindi": "आपको कितने समय से यह खांसी है? (जैसे 2 हफ्ते, 1 महीना, या कुछ दिन)"
+            "Hindi": "आपको कितने समय से यह खांसी है? (जैसे 2 हफ्ते, 1 महीना, या कुछ दिन)",
+            "Tamil": "உங்களுக்கு எவ்வளவு காலமாக இருமல் உள்ளது? (உதா: 2 வாரம், 1 மாதம்)",
+            "Kannada": "ನಿಮಗೆ ಎಷ್ಟು ಕಾಲದಿಂದ ಕೆಮ್ಮು ಬರುತ್ತಿದೆ? (ಉದಾ: 2 ವಾರಗಳು, 1 ತಿಂಗಳು)"
         }
     },
     "hemoptysis": {
@@ -34,7 +36,9 @@ DYNAMIC_QUESTION_BANK = {
         "questions": {
             "English": "Do you cough up any blood or see blood stains in your phlegm?",
             "Telugu": "దగ్గినప్పుడు రక్తం పడుతోందా లేదా కఫంలో రక్తం కనిపిస్తోందా?",
-            "Hindi": "क्या आपको खांसी में खून आता है या बलगम में खून दिखाई देता है?"
+            "Hindi": "क्या आपको खांसी में खून आता है या बलगम में खून दिखाई देता है?",
+            "Tamil": "இருமலில் இரத்தம் அல்லது சளியில் இரத்தக் கறை வருகிறதா?",
+            "Kannada": "ಕೆಮ್ಮುವಾಗ ರಕ್ತ ಬರುತ್ತಿದೆಯೇ ಅಥವಾ ಕಫದಲ್ಲಿ ರಕ್ತ ಕಾಣಿಸುತ್ತಿದೆಯೇ?"
         }
     },
     "night_fever": {
@@ -43,7 +47,9 @@ DYNAMIC_QUESTION_BANK = {
         "questions": {
             "English": "Do you experience fever, especially in the evening or at night?",
             "Telugu": "మీకు జ్వరం వస్తోందా, ముఖ్యంగా రాత్రిపూట లేదా సాయంత్రం వేళల్లో?",
-            "Hindi": "क्या आपको बुखार रहता है, विशेषकर शाम या रात के समय?"
+            "Hindi": "क्या आपको बुखार रहता है, विशेषकर शाम या रात के समय?",
+            "Tamil": "குறிப்பாக மாலை அல்லது இரவில் காய்ச்சல் வருகிறதா?",
+            "Kannada": "ವಿಶೇಷವಾಗಿ ಸಂಜೆ ಅಥವಾ ರಾತ್ರಿ ಜ್ವರ ಬರುತ್ತಿದೆಯೇ?"
         }
     },
     "weight_loss": {
@@ -52,7 +58,9 @@ DYNAMIC_QUESTION_BANK = {
         "questions": {
             "English": "Have you noticed any unexplained weight loss or clothes getting looser recently?",
             "Telugu": "మీరు ఇటీవల ఆహారం తగ్గించకుండానే ఆకస్మికంగా బరువు తగ్గారా?",
-            "Hindi": "क्या हाल ही में आपका वजन बिना किसी कोशिश के अचानक कम हुआ है?"
+            "Hindi": "क्या हाल ही में आपका वजन बिना किसी कोशिश के अचानक कम हुआ है?",
+            "Tamil": "காரணமின்றி சமீபத்தில் உடல் எடை குறைந்துள்ளதா?",
+            "Kannada": "ಇತ್ತೀಚೆಗೆ ಕಾರಣವಿಲ್ಲದೆ ದೇಹದ ತೂಕ ಕಡಿಮೆಯಾಗಿದೆಯೇ?"
         }
     },
     "night_sweats": {
@@ -61,7 +69,9 @@ DYNAMIC_QUESTION_BANK = {
         "questions": {
             "English": "Do you wake up drenched in sweat at night?",
             "Telugu": "రాత్రి నిద్రలో విపరీతంగా చెమటలు పడుతున్నాయా?",
-            "Hindi": "क्या आपको रात में सोते समय बहुत अधिक पसीना आता है?"
+            "Hindi": "क्या आपको रात में सोते समय बहुत अधिक पसीना आता है?",
+            "Tamil": "இரவில் தூங்கும்போது அதிக வியர்வை வருகிறதா?",
+            "Kannada": "ರಾತ್ರಿ ಮಲಗಿರುವಾಗ ವಿಪರೀತ ಬೆವರು ಬರುತ್ತಿದೆಯೇ?"
         }
     },
     "dyspnea": {
@@ -70,7 +80,9 @@ DYNAMIC_QUESTION_BANK = {
         "questions": {
             "English": "Do you have shortness of breath or difficulty breathing?",
             "Telugu": "మీకు ఆయాసం రావడం లేదా శ్వాస తీసుకోవడంలో ఇబ్బందిగా అనిపిస్తోందా?",
-            "Hindi": "क्या आपको सांस फूलने या सांस लेने में परेशानी महसूस होती है?"
+            "Hindi": "क्या आपको सांस फूलने या सांस लेने में परेशानी महसूस होती है?",
+            "Tamil": "மூச்சு விடுவதில் சிரமம் அல்லது மூச்சுத்திணறல் உள்ளதா?",
+            "Kannada": "ಉಸಿರಾಟದಲ್ಲಿ ತೊಂದರೆ ಅಥವಾ ಉಸಿರುಕಟ್ಟುವಿಕೆ ಇದೆಯೇ?"
         }
     },
     "chest_pain": {
@@ -79,7 +91,9 @@ DYNAMIC_QUESTION_BANK = {
         "questions": {
             "English": "Do you experience chest pain, especially when coughing or breathing deeply?",
             "Telugu": "దగ్గినప్పుడు లేదా గాలి పీల్చినప్పుడు ఛాతీలో నొప్పిగా అనిపిస్తోందా?",
-            "Hindi": "क्या आपको सीने में दर्द होता है, खासकर खांसते या गहरी सांस लेते समय?"
+            "Hindi": "क्या आपको सीने में दर्द होता है, खासकर खांसते या गहरी सांस लेते समय?",
+            "Tamil": "இருமும்போது அல்லது ஆழமாக மூச்சு எடுக்கும்போது மார்பு வலி உள்ளதா?",
+            "Kannada": "ಕೆಮ್ಮುವಾಗ ಅಥವಾ ಆಳವಾಗಿ ಉಸಿರಾಡುವಾಗ ಎದೆ ನೋವು ಬರುತ್ತದೆಯೇ?"
         }
     },
     "cough_phlegm": {
@@ -88,7 +102,9 @@ DYNAMIC_QUESTION_BANK = {
         "questions": {
             "English": "Are you coughing up thick phlegm (mucus) or is it a dry cough?",
             "Telugu": "దగ్గుతో పాటు కఫం లేదా తెమడ పడుతోందా, లేక పొడి దగ్గు మాత్రమేనా?",
-            "Hindi": "क्या खांसी के साथ बलगम आ रहा है, या सूखी खांसी है?"
+            "Hindi": "क्या खांसी के साथ बलगम आ रहा है, या सूखी खांसी है?",
+            "Tamil": "இருமலுடன் சளி வருகிறதா அல்லது வறட்டு இருமலா?",
+            "Kannada": "ಕೆಮ್ಮಿನೊಂದಿಗೆ ಕಫ ಬರುತ್ತಿದೆಯೇ ಅಥವಾ ಒಣ ಕೆಮ್ಮು ಮಾತ್ರವೇ?"
         }
     },
     "loss_appetite": {
@@ -97,7 +113,9 @@ DYNAMIC_QUESTION_BANK = {
         "questions": {
             "English": "Have you lost your appetite or feel unable to eat properly?",
             "Telugu": "మీకు ఆకలి తగ్గిపోయిందా లేదా అన్నం తినబుద్ధి కావడం లేదా?",
-            "Hindi": "क्या आपकी भूख कम हो गई है या खाना खाने का मन नहीं करता?"
+            "Hindi": "क्या आपकी भूख कम हो गई है या खाना खाने का मन नहीं करता?",
+            "Tamil": "பசியின்மை அல்லது சரியாக சாப்பிட முடியாத நிலை உள்ளதா?",
+            "Kannada": "ಹಸಿವು ಕಡಿಮೆಯಾಗಿದೆಯೇ ಅಥವಾ ಊಟ ಸೇರದಂತೆ ಆಗಿದೆಯೇ?"
         }
     },
     "contact_tb": {
@@ -106,7 +124,9 @@ DYNAMIC_QUESTION_BANK = {
         "questions": {
             "English": "Has anyone in your household or close family had Tuberculosis (TB)?",
             "Telugu": "మీ ఇంట్లో లేదా కుటుంబంలో ఎవరికైనా టీబీ (క్షయ) వ్యాధి సోకిందా?",
-            "Hindi": "क्या आपके घर या परिवार में किसी को टीबी (क्षय रोग) हुआ है?"
+            "Hindi": "क्या आपके घर या परिवार में किसी को टीबी (क्षय रोग) हुआ है?",
+            "Tamil": "உங்கள் வீட்டில் யாருக்காவது காசநோய் (TB) பாதிப்பு உள்ளதா?",
+            "Kannada": "ನಿಮ್ಮ ಮನೆಯಲ್ಲಿ ಯಾರಿಗಾದರೂ ಕ್ಷಯರೋಗ (TB) ಬಂದಿದೆಯೇ?"
         }
     },
     "occupation_risk": {
@@ -115,7 +135,9 @@ DYNAMIC_QUESTION_BANK = {
         "questions": {
             "English": "Do you work in mining, construction, stone crushing, or dusty environments?",
             "Telugu": "మీరు గనులు, భవన నిర్మాణం లేదా ధూళి ఎక్కువగా ఉండే ప్రదేశాల్లో పని చేస్తారా?",
-            "Hindi": "क्या आप खदान, निर्माण कार्य, या धूल-मिट्टी वाली जगह पर काम करते हैं?"
+            "Hindi": "क्या आप खदान, निर्माण कार्य, या धूल-मिट्टी वाली जगह पर काम करते हैं?",
+            "Tamil": "நீங்கள் சுரங்கம், கட்டுமானம் அல்லது தூசி அதிகமுள்ள இடத்தில் வேலை செய்கிறீர்களா?",
+            "Kannada": "ನೀವು ಗಣಿ, ಕಟ್ಟಡ ನಿರ್ಮಾಣ ಅಥವಾ ಧೂಳು ಹೆಚ್ಚಿರುವ ಸ್ಥಳದಲ್ಲಿ ಕೆಲಸ ಮಾಡುತ್ತೀರಾ?"
         }
     },
     "swollen_lymph": {
@@ -124,7 +146,9 @@ DYNAMIC_QUESTION_BANK = {
         "questions": {
             "English": "Have you noticed any swollen lumps or nodules in your neck or armpits?",
             "Telugu": "మీ మెడ లేదా చంకలలో గడ్డలు లేదా వాపు ఏమైనా గమనించారా?",
-            "Hindi": "क्या आपके गले या कांख में कोई गांठ या सूजन महसूस हुई है?"
+            "Hindi": "क्या आपके गले या कांख में कोई गांठ या सूजन महसूस हुई है?",
+            "Tamil": "கழுத்து அல்லது அக்குளில் வீக்கம் அல்லது கட்டி தென்படுகிறதா?",
+            "Kannada": "ಕುತ್ತಿಗೆ ಅಥವಾ ಕಂಕುಳಲ್ಲಿ ಗಡ್ಡೆ ಅಥವಾ ಊತ ಕಾಣಿಸಿಕೊಂಡಿದೆಯೇ?"
         }
     }
 }

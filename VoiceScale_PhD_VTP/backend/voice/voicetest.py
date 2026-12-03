@@ -1,13 +1,13 @@
-# test_voicecare_api.py
-# Run this locally: python test_voicecare_api.py
+# test_lunglens_voice_api.py
+# Run this locally: VOICE_API_URL=https://... python voicetest.py
 
 import requests
 import base64
 import json
 import os
 
-# ── Paste your ngrok URL here ──────────────────────────────────────────────────
-BASE_URL = "https://nonactinically-carneous-lesley.ngrok-free.dev/"  # e.g. https://abc123.ngrok-free.app
+# ── Set VOICE_API_URL or paste your active ngrok URL below ─────────────────────
+BASE_URL = os.environ.get("VOICE_API_URL", "http://localhost:8000/api/v1/voice").rstrip("/")
 # ──────────────────────────────────────────────────────────────────────────────
 
 
@@ -124,7 +124,7 @@ def test_voice_process_dummy():
 
 # ── Run all tests ─────────────────────────────────────────────────────────────
 if __name__ == "__main__":
-    print("\n🚀 VoiceCare API Test Suite")
+    print("\n🚀 LungLens Voice API Test Suite")
     print(f"   Target: {BASE_URL}\n")
 
     try:

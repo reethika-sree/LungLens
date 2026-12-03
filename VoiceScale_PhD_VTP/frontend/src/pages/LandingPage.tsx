@@ -12,24 +12,15 @@ const STATS = [
 ];
 
 const PORTALS = [
-  { key:'patient', badge:'PATH 01 / PATIENT',      icon:'bi-person-fill',       name:'Patient',    desc:'Speak symptoms in Telugu, Hindi, or English. Whisper STT transcribes, dynamic AI dialogue identifies missing symptoms, and XGBoost scores TB risk with instant clinical feedback.', meta:'Voice-first · Dynamic Dialogue', color:'var(--blue)',   bg:'var(--blue-a)',   border:'rgba(110,184,255,.3)',  path:'/patient/dashboard' },
-  { key:'doctor',  badge:'PATH 02 / PHC DOCTOR',   icon:'bi-heart-pulse-fill',  name:'PHC Doctor', desc:'Live AI-ranked queue with XGBoost TB scores, SHAP explainability on every prediction, GeneXpert fusion results, referral letters and teleconsult.',                                meta:'Clinical AI & SHAP Queue',        color:'var(--purple)', bg:'var(--purple-a)', border:'rgba(184,164,255,.3)',  path:'/doctor/dashboard'  },
-  { key:'asha',    badge:'PATH 03 / ASHA WORKER',  icon:'bi-house-fill',        name:'ASHA Worker',desc:'Village patient list, daily DOTS pill check-in, field patient registration and visit logs — designed for 2G mobile with zero training required.',                                  meta:'Mobile-first Field Portal',         color:'var(--teal)',   bg:'var(--teal-a)',   border:'rgba(0,232,181,.3)',    path:'/asha/dashboard'    },
-  { key:'admin',   badge:'PATH 04 / MASTER ADMIN', icon:'bi-graph-up-arrow',    name:'Admin (NHM)',desc:'TB cluster heatmaps, multi-PHC oversight, user management, audit logs and ABDM FHIR R4 configuration for district-level administrators.',                             meta:'District Surveillance',            color:'var(--amber)',  bg:'var(--amber-a)',  border:'rgba(247,187,74,.3)',   path:'/admin/dashboard'   },
-];
-
-const FEATURES = [
-  { icon:'bi-mic-fill',              title:'Dynamic Voice Dialogue',     desc:'Patients speak naturally in Telugu, Hindi, or English. The backend NLP engine extracts symptoms, understands negations, and dynamically asks targeted follow-up questions.' },
-  { icon:'bi-cpu-fill',              title:'XGBoost TB Scoring',         desc:'XGBoost model trained on clinical symptom markers scores TB probability 0–100%. Structured symptom vectors feed directly into priority tiering (P1–P3).' },
-  { icon:'bi-chat-heart-fill',       title:'Role-Specific Dashboards',   desc:'Completely separate, dedicated dashboards for Patients, Doctors, ASHA workers, and NHM District Administrators with customized sidebar navigation and KPIs.' },
-  { icon:'bi-house-fill',            title:'ASHA Village Integration',   desc:'ASHA workers register patients in the field, log daily DOTS pill adherence, and track visit history — all from a mobile-first PWA.' },
-  { icon:'bi-shield-check',          title:'Clinical Lexicon Matching',  desc:'Rich trilingual medical lexicon mapping common colloquialisms, transliterations, and native scripts across respiratory, constitutional, and risk factors.' },
-  { icon:'bi-shield-lock-fill',      title:'Secure Patient Portals',     desc:'Separate patient authentication pages, role-protected routes, and comprehensive medical disclaimers adhering to healthcare compliance.' },
+  { key:'patient', badge:'PATH 01 / PATIENT',      icon:'bi-person-fill',       name:'Patient',    desc:'Speak symptoms in Telugu, Hindi, or English, answer guided follow-up questions, view clinic queue tickets, and track daily medication adherence.', color:'var(--blue)',   bg:'var(--blue-a)',   border:'rgba(110,184,255,.3)',  path:'/patient/dashboard' },
+  { key:'doctor',  badge:'PATH 02 / DOCTOR',       icon:'bi-heart-pulse-fill',  name:'Doctor',     desc:'Review prioritized patient triage queues, inspect symptom summaries and diagnostic reports, record clinical actions, and conduct teleconsultations.',   color:'var(--purple)', bg:'var(--purple-a)', border:'rgba(184,164,255,.3)',  path:'/doctor/dashboard'  },
+  { key:'asha',    badge:'PATH 03 / ASHA WORKER',  icon:'bi-house-fill',        name:'ASHA Worker',desc:'Manage village patient lists, log daily DOTS pill check-ins, register community cases in the field, and record home visit follow-ups.',                 color:'var(--teal)',   bg:'var(--teal-a)',   border:'rgba(0,232,181,.3)',    path:'/asha/dashboard'    },
+  { key:'admin',   badge:'PATH 04 / MASTER ADMIN', icon:'bi-graph-up-arrow',    name:'Admin (NHM)',desc:'Monitor district screening analytics, review regional TB cluster maps, manage clinical staff accounts, and inspect patient audit logs.',                color:'var(--amber)',  bg:'var(--amber-a)',  border:'rgba(247,187,74,.3)',   path:'/admin/dashboard'   },
 ];
 
 const ROLE_META: Record<string, { color: string; label: string; icon: string; greeting: string }> = {
   patient: { color:'var(--blue)',   label:'Patient',     icon:'bi-person-fill',      greeting:'Welcome back! Your patient dashboard is ready.' },
-  doctor:  { color:'var(--purple)', label:'PHC Doctor',  icon:'bi-heart-pulse-fill', greeting:'Welcome back, Doctor. Your clinical queue awaits.' },
+  doctor:  { color:'var(--purple)', label:'Doctor',      icon:'bi-heart-pulse-fill', greeting:'Welcome back, Doctor. Your clinical queue awaits.' },
   asha:    { color:'var(--teal)',   label:'ASHA Worker', icon:'bi-house-fill',        greeting:'Welcome back! Your village patients are waiting.' },
   admin:   { color:'var(--amber)',  label:'Admin (NHM)', icon:'bi-graph-up-arrow',   greeting:'Welcome back. District health surveillance is live.' },
 };
@@ -81,6 +72,8 @@ export default function LandingPage() {
     if (!isAuthenticated) {
       if (targetRole === 'patient') {
         navigate('/patient/login');
+      } else if (targetRole) {
+        navigate(`/login?role=${encodeURIComponent(targetRole)}`);
       } else {
         navigate('/login');
       }
@@ -165,7 +158,7 @@ export default function LandingPage() {
       {/* ── HERO ── */}
       <section className="lp-hero">
         <div className="lp-hero-content">
-          <div className="lp-hero-badge"><i className="bi-broadcast" /> Voice NLP · Dynamic Dialogue · XGBoost ML · India PHC Triage</div>
+          <div className="lp-hero-badge"><i className="bi-broadcast" /> Voice NLP · Dynamic Dialogue · XGBoost ML · LungLens Triage</div>
           <h1 className="lp-hero-title">Intelligent TB Triage for<br /><span>India's Primary Healthcare</span></h1>
           <p className="lp-hero-sub">Speak naturally in Telugu, Hindi, or English. Our NLP pipeline extracts symptoms and duration, dynamically generates missing follow-up questions, and runs machine learning risk scoring for immediate clinical guidance.</p>
 
@@ -219,7 +212,7 @@ export default function LandingPage() {
       {/* ── PORTALS ── */}
       <section className="lp-portals" ref={portalRef}>
         <div className="lp-section-title">Role-Specific Healthcare Dashboards</div>
-        <div className="lp-section-sub">Purpose-built interfaces tailored specifically for patients, PHC doctors, ASHA field workers, and administrators</div>
+        <div className="lp-section-sub">Purpose-built interfaces tailored specifically for patients, doctors, ASHA field workers, and administrators</div>
 
         {isAuthenticated && roleMeta && (
           <div className="lp-portal-arrow-hint lp-hint-enter" style={{ color: roleMeta.color }}>
@@ -258,7 +251,6 @@ export default function LandingPage() {
                 </div>
                 <div className="lp-pc-name">{p.name} Dashboard</div>
                 <div className="lp-pc-desc">{p.desc}</div>
-                <div className="lp-pc-meta">{p.meta}</div>
                 <button
                   className="lp-pc-btn lp-pc-btn-active"
                   style={{
@@ -294,23 +286,6 @@ export default function LandingPage() {
               </div>
             );
           })}
-        </div>
-      </section>
-
-      {/* ── FEATURES ── */}
-      <section className="lp-features">
-        <div style={{ maxWidth:1040, margin:'0 auto' }}>
-          <div className="lp-section-title">Built for Real Clinical Workflow</div>
-          <div className="lp-section-sub">Engineered to support low-resource rural PHCs with high-accuracy intelligent triage</div>
-        </div>
-        <div className="lp-features-grid">
-          {FEATURES.map(f => (
-            <div key={f.title} className="lp-feature-card">
-              <div className="lp-feature-icon"><i className={f.icon} /></div>
-              <div className="lp-feature-title">{f.title}</div>
-              <div className="lp-feature-desc">{f.desc}</div>
-            </div>
-          ))}
         </div>
       </section>
 

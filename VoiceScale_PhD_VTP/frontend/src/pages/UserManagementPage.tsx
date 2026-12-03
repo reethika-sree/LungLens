@@ -63,6 +63,7 @@ export default function UserManagementPage() {
   };
 
   const handleEditRole = (user: User) => {
+    let selectedRole = user.role;
     openModal(
       `Change Role for ${user.full_name}`,
       'Select a new role for this user',
@@ -75,7 +76,11 @@ export default function UserManagementPage() {
         </div>
         <div className="vc-form-group">
           <label>New Role</label>
-          <select defaultValue={user.role} style={{ width: '100%', padding: '8px 12px', border: '1px solid var(--border)', borderRadius: 6 }}>
+          <select
+            defaultValue={user.role}
+            onChange={e => { selectedRole = e.target.value; }}
+            style={{ width: '100%', padding: '8px 12px', border: '1px solid var(--border)', borderRadius: 6 }}
+          >
             <option value="patient">Patient</option>
             <option value="doctor">Doctor</option>
             <option value="asha">ASHA Worker</option>
@@ -87,11 +92,17 @@ export default function UserManagementPage() {
         <button className="vc-btn vc-btn-ghost vc-btn-sm" onClick={closeModal}>
           <i className="bi-x" /> Cancel
         </button>
-        <button 
-          className="vc-btn vc-btn-teal vc-btn-sm" 
-          onClick={() => {
-            closeModal();
-            showToast(`Role updated for ${user.full_name}`, 'var(--teal)', 'bi-person-gear');
+        <button
+          className="vc-btn vc-btn-teal vc-btn-sm"
+          onClick={async () => {
+            try {
+              await adminApi.updateUser(user.user_id, { role: selectedRole });
+              setUsers(prev => prev.map(u => u.user_id === user.user_id ? { ...u, role: selectedRole } : u));
+              closeModal();
+              showToast(`Role updated to ${selectedRole} for ${user.full_name}`, 'var(--teal)', 'bi-person-gear');
+            } catch (err: any) {
+              showToast(err?.response?.data?.detail || 'Failed to update role', 'var(--red)', 'bi-exclamation-triangle');
+            }
           }}
         >
           <i className="bi-check2" /> Update Role
@@ -122,13 +133,18 @@ export default function UserManagementPage() {
         <button className="vc-btn vc-btn-ghost vc-btn-sm" onClick={closeModal}>
           <i className="bi-x" /> Cancel
         </button>
-        <button 
-          className="vc-btn vc-btn-red vc-btn-sm" 
-          onClick={() => {
-            closeModal();
-            // Remove user from the list
-            setUsers(prevUsers => prevUsers.filter(u => u.user_id !== user.user_id));
-            showToast(`${user.full_name} has been deleted`, 'var(--red)', 'bi-trash-fill');
+        <button
+          className="vc-btn vc-btn-red vc-btn-sm"
+          onClick={async () => {
+            try {
+              await adminApi.deleteUser(user.user_id);
+              closeModal();
+              setUsers(prevUsers => prevUsers.filter(u => u.user_id !== user.user_id));
+              showToast(`${user.full_name} has been deleted`, 'var(--red)', 'bi-trash-fill');
+            } catch (err: any) {
+              closeModal();
+              showToast(err?.response?.data?.detail || 'Failed to delete user', 'var(--red)', 'bi-exclamation-triangle');
+            }
           }}
         >
           <i className="bi-trash-fill" /> Delete User

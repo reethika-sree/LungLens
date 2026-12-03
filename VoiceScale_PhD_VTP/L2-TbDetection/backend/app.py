@@ -1,5 +1,5 @@
 """
-TB Detection System - FastAPI Main Application
+LungLens L2 TB Detection System - FastAPI Main Application
 """
 
 from fastapi import FastAPI, UploadFile, File, HTTPException
@@ -19,8 +19,8 @@ from lab_test.logic import predict_lab
 from fusion.combine import predict_final
 
 app = FastAPI(
-    title="TB Detection System API",
-    description="Modular AI-powered Tuberculosis Detection API",
+    title="LungLens L2 TB Detection API",
+    description="LungLens Modular AI-powered L2 Tuberculosis Detection API",
     version="1.0.0"
 )
 
@@ -63,7 +63,7 @@ class PDFReportInput(BaseModel):
 
 @app.get("/health")
 async def health_check():
-    return {"status": "ok", "message": "TB Detection API is running"}
+    return {"status": "ok", "service": "LungLens-L2-API", "message": "LungLens L2 TB Detection API is running"}
 
 
 @app.post("/predict/xray")

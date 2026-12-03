@@ -9,7 +9,7 @@ import './PatientPages.css';
 import { useVoiceProcess } from '../../hooks/useVoiceProcess';
 import { useLanguage } from '../../contexts/LanguageContext';
 import type { LangKey } from '../../contexts/translations';
-import { patientApi } from '../../api/client';
+import { patientApi, integrationsApi } from '../../api/client';
 
 // ═══════════════════════════════════════
 // LANGUAGES DATA
@@ -399,7 +399,7 @@ export function PatientConfirmPage() {
               }}>
               <i className="bi-check-lg" /> {t.correctGetTicket}
             </button>
-            <button className="vc-btn vc-btn-ghost" onClick={() => navigate('/patient/voice')}>
+            <button className="vc-btn vc-btn-ghost" onClick={() => navigate('/patient/voice-capture')}>
               <i className="bi-mic-fill" /> {t.reRecordBtn}
             </button>
             <button className="vc-btn vc-btn-ghost" onClick={() => navigate('/patient/chat')}>
@@ -418,16 +418,30 @@ export function PatientTicketPage() {
   const navigate    = useNavigate();
   const { showToast } = useToast();
   const { openModal, closeModal } = useModal();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
+  const [queueData, setQueueData] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    patientApi.getQueueStatus()
+      .then(r => setQueueData(r.data))
+      .catch(() => setQueueData({ in_queue: false }))
+      .finally(() => setLoading(false));
+  }, []);
 
   const registerPhone = () => {
+    let phoneVal = '';
+    let langVal: string = language || 'English';
     openModal(
       t.phoneNumber,
       t.registerReminders,
       <div style={{ display:'flex', flexDirection:'column', gap:12 }}>
-        <div className="vc-form-group"><label>{t.phoneNumber}</label><input placeholder="+91 98765 43210" /></div>
+        <div className="vc-form-group">
+          <label>{t.phoneNumber}</label>
+          <input placeholder="+91 98765 43210" onChange={e => { phoneVal = e.target.value; }} />
+        </div>
         <div className="vc-form-group"><label>{t.preferredLanguage}</label>
-          <select>
+          <select defaultValue={langVal} onChange={e => { langVal = e.target.value; }}>
             {['English','Hindi','Telugu','Tamil','Kannada','Marathi','Bengali','Gujarati','Punjabi','Odia','Malayalam'].map(l => <option key={l}>{l}</option>)}
           </select>
         </div>
@@ -435,12 +449,35 @@ export function PatientTicketPage() {
       </div>,
       <>
         <button className="vc-btn vc-btn-ghost vc-btn-sm" onClick={closeModal}><i className="bi-x" /> {t.cancel}</button>
-        <button className="vc-btn vc-btn-teal vc-btn-sm" onClick={() => { closeModal(); showToast(t.registerReminders,'var(--teal)','bi-phone-fill'); }}>
+        <button className="vc-btn vc-btn-teal vc-btn-sm" onClick={async () => {
+          try {
+            const ticketRef = queueData?.ticket_id || 'LL-QUEUE';
+            const res = await integrationsApi.sendNotification({
+              phone: phoneVal,
+              message: `LungLens Ticket ${ticketRef}: Priority ${queueData?.priority || 'P3'}, queue #${queueData?.position || 1}, est. wait ~${queueData?.estimated_wait_min || 5} min.`,
+              channel: 'whatsapp',
+              language: langVal,
+              category: 'ticket_optin',
+            });
+            closeModal();
+            const statusLbl = res.data?.status === 'sent_twilio'
+              ? 'WhatsApp notification sent via Twilio'
+              : 'Notification logged (configure TWILIO env vars for live WhatsApp delivery)';
+            showToast(statusLbl, 'var(--teal)', 'bi-whatsapp');
+          } catch {
+            showToast('Could not save notification preference', 'var(--red)', 'bi-exclamation-triangle');
+          }
+        }}>
           <i className="bi-check2" /> {t.register}
         </button>
       </>
     );
   };
+
+  const priority = queueData?.priority || 'P4';
+  const waitMin = queueData?.estimated_wait_min ?? '—';
+  const ticketRef = queueData?.ticket_id || 'NOT-ISSUED';
+  const clinicName = queueData?.phc_name || 'LungLens Chittoor';
 
   return (
     <AppLayout>
@@ -449,24 +486,43 @@ export function PatientTicketPage() {
           <div className="vc-ph-title">{t.yourTicket}</div>
           <div className="vc-ph-sub">{t.yourTicketSub}</div>
         </div>
-        <div style={{ maxWidth:380 }}>
-          <div className="ticket-card">
-            <div className="ticket-top-bar" />
-            <div className="vc-sec-title" style={{ marginBottom:6 }}><i className="bi-ticket-perforated" /> {t.priorityLevel}</div>
-            <div className="ticket-priority">P1</div>
-            <div style={{ fontSize:12, color:'var(--text4)', marginBottom:20 }}>{t.criticalLabel}</div>
-            <div className="vc-divider" />
-            <div className="ticket-wait">~8<span style={{ fontSize:24 }}>min</span></div>
-            <div style={{ fontSize:11, color:'var(--text4)', marginBottom:22 }}>{t.estimatedWait}</div>
-            <div style={{ fontFamily:'var(--mono)', fontSize:10, color:'var(--text4)', padding:'7px 14px', background:'var(--bg3)', borderRadius:6, display:'inline-block', marginBottom:20 }}>
-              TKT-2024-0847 · PHC-CHITTOOR
-            </div>
-            <div style={{ display:'flex', gap:8, justifyContent:'center', flexWrap:'wrap' }}>
-              <button className="vc-btn vc-btn-ghost vc-btn-sm" onClick={() => showToast('WhatsApp notification sent','var(--teal)','bi-whatsapp')}>
-                <i className="bi-whatsapp" /> {t.whatsappNotify}
+        <div style={{ maxWidth:400 }}>
+          {loading ? (
+            <div className="ticket-card" style={{ textAlign:'center', color:'var(--text4)' }}>Loading live queue ticket…</div>
+          ) : !queueData?.in_queue ? (
+            <div className="ticket-card">
+              <div className="ticket-top-bar" />
+              <div className="vc-sec-title" style={{ marginBottom:8 }}><i className="bi-ticket-perforated" /> No Active Queue Ticket</div>
+              <p style={{ fontSize:13, color:'var(--text3)', lineHeight:1.6, marginBottom:16 }}>
+                Complete a voice/chat triage or symptom screening first so the LungLens queue can assign your priority ticket.
+              </p>
+              <button className="vc-btn vc-btn-teal vc-btn-sm" onClick={() => navigate('/patient/questions')}>
+                <i className="bi-clipboard2-pulse" /> Start Symptom Screening
               </button>
             </div>
-          </div>
+          ) : (
+            <div className="ticket-card">
+              <div className="ticket-top-bar" />
+              <div className="vc-sec-title" style={{ marginBottom:6 }}><i className="bi-ticket-perforated" /> {t.priorityLevel}</div>
+              <div className="ticket-priority">{priority}</div>
+              <div style={{ fontSize:12, color:'var(--text4)', marginBottom:20 }}>
+                {priority === 'P1' ? t.criticalLabel : `Queue #${queueData.position} · Risk ${queueData.risk_score}%`}
+              </div>
+              <div className="vc-divider" />
+              <div className="ticket-wait">~{waitMin}<span style={{ fontSize:24 }}>min</span></div>
+              <div style={{ fontSize:11, color:'var(--text4)', marginBottom:22 }}>
+                {t.estimatedWait} ({queueData.patients_ahead ?? 0} ahead)
+              </div>
+              <div style={{ fontFamily:'var(--mono)', fontSize:10, color:'var(--text4)', padding:'7px 14px', background:'var(--bg3)', borderRadius:6, display:'inline-block', marginBottom:20 }}>
+                {ticketRef} · {clinicName}
+              </div>
+              <div style={{ display:'flex', gap:8, justifyContent:'center', flexWrap:'wrap' }}>
+                <button className="vc-btn vc-btn-ghost vc-btn-sm" onClick={registerPhone}>
+                  <i className="bi-whatsapp" /> {t.whatsappNotify}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </AppLayout>
@@ -714,7 +770,7 @@ export function PatientModePage() {
         <div className="pt-mode-grid">
           <button
             className="pt-mode-card"
-            onClick={() => navigate('/patient/voice')}
+            onClick={() => navigate('/patient/voice-capture')}
           >
             <div className="ptmc-icon">🎙️</div>
             <div className="ptmc-title">{t.voiceTitle}</div>

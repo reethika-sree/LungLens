@@ -43,7 +43,7 @@ export default function DoctorDashboardPage() {
   const p1Urgent = queue.filter(p => p.priority === 'P1').length;
 
   return (
-    <RoleLayout activeNav="dashboard" pageTitle="PHC Doctor Dashboard">
+    <RoleLayout activeNav="dashboard" pageTitle="Doctor Dashboard">
       <div className="dash-container">
         {/* ── Doctor Hero Banner ── */}
         <div className="dash-hero" style={{ borderColor: 'rgba(184,164,255,0.3)', background: 'linear-gradient(135deg, rgba(184,164,255,0.08), rgba(0,232,181,0.05))' }}>
@@ -83,7 +83,7 @@ export default function DoctorDashboardPage() {
               <div className="dash-kpi-val">{totalPatients}</div>
               <div className="dash-kpi-label">Total Screenings</div>
               <div className="dash-kpi-badge" style={{ color: 'var(--purple)' }}>
-                Active PHC Consultations
+                Active Clinical Consultations
               </div>
             </div>
           </div>
@@ -267,7 +267,7 @@ export default function DoctorDashboardPage() {
                     <td>
                       <button
                         className="vc-btn vc-btn-teal vc-btn-sm"
-                        onClick={() => navigate('/doctor/patient', { state: { recordId: p.record_id } })}
+                        onClick={() => navigate(`/doctor/patient?id=${encodeURIComponent(p.record_id)}`, { state: { recordId: p.record_id } })}
                       >
                         Examine Case
                       </button>

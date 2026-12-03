@@ -1,50 +1,48 @@
-# VoiceCare PHC — Enterprise Edition v3.0
+# LungLens — Dual-Tier AI Pulmonary TB Triage & Diagnostic Platform
 
-AI-powered TB triage for India's Primary Health Centres.  
-**4 roles · 28 pages · Fully responsive (mobile + tablet + desktop)**
+AI-powered multilingual TB screening, SHAP explainability, L2 multimodal diagnostics, and DOTS adherence platform for Primary Health Centres.
+**Unified Frontend + L1/L2 Backends · 4 roles · Full-stack React + TypeScript + FastAPI + MongoDB**
 
 ---
 
 ## Quick Start
 
-### Backend
-```bash
-cd backend
-python -m venv venv
-# Windows:
-venv\Scripts\activate
-# Mac/Linux:
-source venv/bin/activate
-pip install -r requirements.txt
-uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+### Unified Startup
+```powershell
+# Windows PowerShell (starts ports: 8000, 8001, 5000)
+.\start_all.ps1
 ```
-API docs: http://localhost:8000/api/v1/docs
-
-### Frontend
 ```bash
-cd frontend
-npm install
-npm run dev
-```
-App: http://localhost:5173
-
-### L2 TB Detection service (optional)
-
-```bash
-cd L2-TbDetection/backend
-pip install -r requirements.txt
-python app.py
+# Linux / macOS
+./start_all.sh
 ```
 
+| Service | Port | URL |
+|---|---|---|
+| L1 Backend (Main FastAPI + `/api/v1/l2/*`) | `8000` | `http://localhost:8000/api/v1/docs` |
+| L2 Backend (Standalone Diagnostics API) | `8001` | `http://localhost:8001/docs` |
+| Unified Frontend (Patient / Doctor / ASHA / Admin / L2 Detection) | `5000` | `http://localhost:5000` |
+
+### Manual Startup
 ```bash
-cd L2-TbDetection/frontend
-npm install
-npm run dev
+# 1. L1 Backend
+cd backend && pip install -r requirements.txt && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+# 2. L2 Backend (standalone diagnostics microservice)
+cd L2-TbDetection/backend && pip install -r requirements.txt && uvicorn app:app --host 0.0.0.0 --port 8001 --reload
+
+# 3. Unified Frontend (includes Patient L2 TB Detection at /patient/l2-detection)
+cd frontend && npm install && npm run dev -- --port 5000
 ```
 
-### Voice service (optional)
+### Seeded Demo Credentials
+- **Patient:** `patient@lunglens.in` / `patient123`
+- **Doctor:** `doctor@lunglens.in` / `doctor123`
+- **ASHA Worker:** `asha@lunglens.in` / `asha123`
+- **Admin:** `admin@lunglens.in` / `admin123`
 
-Open `backend/voice/VoiceCare_PHC.ipynb` in Google Colab, run all cells, and copy the ngrok URL into `VOICE_API_URL` in your `.env`.
+### Colab GPU Voice Service (Optional)
+Open `backend/voice/VoiceCare_PHC.ipynb` (or follow `backend/voice/voicecare_colab_api.py`) in Google Colab, set `NGROK_AUTH_TOKEN` via environment/secret (never hardcoded), run all cells, and copy the ngrok URL into `VOICE_API_URL` in `backend/.env`.
 
 ---
 
@@ -54,16 +52,7 @@ Open `backend/voice/VoiceCare_PHC.ipynb` in Google Colab, run all cells, and cop
 cp backend/.env.example backend/.env
 ```
 
-Edit `backend/.env`:
-
-```env
-MONGODB_URL=mongodb+srv://<user>:<password>@cluster.mongodb.net/
-MONGODB_DB_NAME=voicecare
-SECRET_KEY=your-secret-key
-ANTHROPIC_API_KEY=sk-ant-...
-VOICE_API_URL=https://<your-ngrok-url>.ngrok.io
-CORS_ORIGINS=http://localhost:5173
-```
+Edit `backend/.env` with `MONGODB_URL`, `MONGODB_DB_NAME=lunglens`, `JWT_SECRET_KEY`, optional `ANTHROPIC_API_KEY`, `VOICE_API_URL`, `NGROK_AUTH_TOKEN`, `WEB3_*`, `ABDM_*`, and `TWILIO_*`.
 
 ---
 
@@ -71,7 +60,7 @@ CORS_ORIGINS=http://localhost:5173
 
 ```mermaid
 graph TD
-    subgraph Frontend["Frontend — React 18 + Vite (port 5173)"]
+    subgraph Frontend["Frontend — React 18 + Vite (port 5000)"]
         A[Landing Page] --> B[Login / Signup]
         B --> C{Role}
         C --> P[Patient Portal - 8 pages]
@@ -102,7 +91,7 @@ graph TD
     end
 
     subgraph Data["Data Layer"]
-        MG[(MongoDB Atlas - voicecare db)]
+        MG[(MongoDB - lunglens db)]
         COL1[users]
         COL2[patient_records]
         COL3[dots_checkins]
@@ -158,7 +147,7 @@ graph TD
 ## Project Structure
 
 ```
-VoiceCare-PHC/
+LungLens/ (active codebase under VoiceScale_PhD_VTP/)
 ├── frontend/                        # React 18 + Vite + TypeScript
 │   └── src/
 │       ├── api/client.ts            # Axios API client
@@ -191,19 +180,20 @@ VoiceCare-PHC/
 │   │   ├── tb_risk_model.json       # XGBoost model
 │   │   ├── tb_scaler.pkl            # Feature scaler
 │   │   └── train_tb_model.py        # Training script
+│   ├── services/                # blockchain.py, abdm_fhir.py, notifications.py
+│   ├── audio/cough_classifier.py # Spectral/MFCC cough signal screening
+│   ├── contracts/               # LungLensRecordRegistry.sol
 │   ├── voice/
-│   │   └── voicecare_colab_api.py   # Whisper STT Colab service
+│   │   └── voicecare_colab_api.py   # Whisper STT + IndicTrans2 + gTTS Colab reference
 │   └── requirements.txt
 │
-└── L2-TbDetection/                  # Standalone TB detection service
-    ├── backend/
-    │   ├── app.py                   # FastAPI entry
-    │   ├── chest_xray/              # DenseNet-121 model + inference
-    │   ├── blood_test/              # XGBoost model + inference
-    │   ├── lab_test/logic.py        # GeneXpert rule engine
-    │   └── fusion/combine.py        # Weighted multi-modal fusion
-    └── frontend/                    # React + Vite (JSX)
-        └── src/pages/               # XrayPage, BloodTestPage, LabTestPage, FinalResultPage
+└── L2-TbDetection/                  # L2 ML weights & standalone diagnostics API (UI integrated in frontend/:5000)
+    └── backend/
+        ├── app.py                   # FastAPI entry (:8001)
+        ├── chest_xray/              # DenseNet-121 model + inference
+        ├── blood_test/              # XGBoost model + inference
+        ├── lab_test/logic.py        # GeneXpert rule engine
+        └── fusion/combine.py        # Weighted multi-modal fusion
 ```
 
 ---
@@ -219,30 +209,36 @@ All routes are prefixed with `/api/v1`.
 | Doctor | `/doctor` | Patient queue, consultation notes, SHAP results |
 | ASHA Worker | `/asha` | Visit logs, DOTS check-ins, patient list |
 | Admin | `/admin` | User management, analytics, NHM reporting |
-| Voice | `/voice` | Whisper STT proxy to Colab service |
-| Chat | `/chat` | RAG-powered clinical Q&A |
+| Voice | `/voice` | Whisper STT + IndicTrans2 + gTTS proxy to Colab service |
+| Chat | `/chat` | Unified `asha_agent` + FAISS RAG + optional Claude chat triage |
+| Blockchain | `/blockchain` | Ethereum / Web3 non-PII SHA-256 record hash anchoring & verify |
+| ABDM FHIR | `/abdm` | ABHA linking & HL7 FHIR R4 Bundle export |
+| Notifications | `/notifications` | Twilio WhatsApp / SMS reminders & audit log |
+| Cough Audio | `/audio` | Experimental spectral/MFCC cough signal analysis |
 
 Full interactive docs: `http://localhost:8000/api/v1/docs`
 
 ---
 
-## ML Models
+## ML Models & Clinical Data Boundaries
+
+> **Important Research & Validation Notice:** The bundled L1 XGBoost (`tb_risk_model.json`), L2 Blood XGBoost (`xgb_tb.pkl`), L2 Chest X-ray DenseNet-121 (`densenet121_tb.pth`), and experimental cough acoustic pipeline are **prototype / synthetic-data models**. They are **not clinically validated diagnostic devices** and must be re-trained and calibrated on IRB-approved, de-identified clinical cohorts (e.g., NIH Montgomery/Shenzhen CXR, TBX11K, institutional NTEP records) before any clinical deployment.
 
 ### TB Risk Model (L1 — main backend)
 
-- **Algorithm:** XGBoost with SHAP explainability
-- **Input:** Structured symptom features from voice/form intake
-- **Output:** Risk score (0–1) + top contributing features
+- **Algorithm:** XGBoost (13 clinical indicators) with `shap.TreeExplainer` attributions
+- **Input:** Structured symptom features from multilingual chat/voice/questionnaire intake
+- **Output:** Risk probability, priority (`P1`–`P4`), real confidence, and per-feature SHAP contributions
 - **Files:** `backend/ml/tb_risk_model.json`, `backend/ml/tb_scaler.pkl`
 
 ### L2 TB Detection (multi-modal fusion)
 
 | Module | Model | Input |
 |--------|-------|-------|
-| Chest X-ray | DenseNet-121 (fine-tuned) | JPEG/PNG image |
-| Blood test | XGBoost | CBC + ESR values |
+| Chest X-ray | DenseNet-121 (`train.py` supports `TB/` + `Normal/` cohorts) | JPEG/PNG image |
+| Blood test | XGBoost Pipeline (`retrain_blood_model.py` / `blood_test/train.py`) | Hemoglobin, WBC, ESR, CRP |
 | Lab test | Rule-based logic | GeneXpert result codes |
-| Fusion | Weighted average | All three probabilities |
+| Fusion | Weighted average (0.50 Lab / 0.30 CXR / 0.20 Blood) | All available modalities |
 
 ---
 
@@ -287,4 +283,4 @@ MIT License — see [LICENSE](LICENSE) for details.
 
 ---
 
-© 2026 VoiceCare PHC · Whisper STT · LangGraph · XGBoost · DenseNet-121 · FHIR R4 · IIIT Sri City
+© 2026 LungLens · Whisper STT · FAISS RAG · XGBoost + SHAP · DenseNet-121 · FHIR R4 · Web3 Integrity · IIIT Sri City

@@ -101,7 +101,7 @@ export default function PatientDashboardPage() {
             </div>
           </div>
 
-          {/* Card 2: PHC Queue Ticket */}
+          {/* Card 2: Clinic Queue Ticket */}
           <div className="dash-kpi-card">
             <div className="dash-kpi-icon" style={{ background: 'rgba(110,184,255,0.12)', color: 'var(--blue)' }}>
               <i className="bi-ticket-perforated-fill" />
@@ -112,7 +112,7 @@ export default function PatientDashboardPage() {
               </div>
               <div className="dash-kpi-label">Clinic Queue Ticket</div>
               <div className="dash-kpi-badge" style={{ color: 'var(--blue)' }}>
-                {priority} Priority · PHC Triage
+                {priority} Priority · LungLens Triage
               </div>
             </div>
           </div>
@@ -340,7 +340,7 @@ export default function PatientDashboardPage() {
         <div className="dash-disclaimer">
           <i className="bi-exclamation-triangle-fill" />
           <div>
-            <strong>Important Clinical Disclaimer:</strong> LungLens is an AI-powered symptom screening and triage assistance tool. It provides probabilistic preliminary evaluations and does not constitute a confirmatory medical diagnosis. If you experience hemoptysis (blood in sputum), severe breathlessness, or persistent cough exceeding two weeks, immediately visit your nearest Primary Health Centre (PHC) or Government Chest Hospital for confirmatory sputum microscopy, CBNAAT/GeneXpert, and chest radiography.
+            <strong>Important Clinical Disclaimer:</strong> LungLens is an AI-powered symptom screening and triage assistance tool. It provides probabilistic preliminary evaluations and does not constitute a confirmatory medical diagnosis. If you experience hemoptysis (blood in sputum), severe breathlessness, or persistent cough exceeding two weeks, immediately visit your nearest medical clinic or Government Chest Hospital for confirmatory sputum microscopy, CBNAAT/GeneXpert, and chest radiography.
           </div>
         </div>
       </div>

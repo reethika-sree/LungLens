@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import RoleLayout from '../../layouts/RoleLayout';
-import { patientApi } from '../../api/client';
+import { patientApi, integrationsApi } from '../../api/client';
 
 // ─── Speech Recognition Types ───────────────────────────────────────
 declare global {
@@ -54,6 +54,9 @@ export function PatientVoiceCapturePage() {
   const [supported,    setSupported]    = useState(true);
   const [permErr,      setPermErr]      = useState('');
   const [saving,       setSaving]       = useState(false);
+  const [coughLoading, setCoughLoading] = useState(false);
+  const [coughResult,  setCoughResult]  = useState<any>(null);
+  const [coughError,   setCoughError]   = useState('');
 
   const recogRef  = useRef<SpeechRecognition | null>(null);
   const timerRef  = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -357,6 +360,67 @@ export function PatientVoiceCapturePage() {
             <i className={saving ? 'bi-hourglass-split' : 'bi-chat-dots-fill'} />
             {saving ? 'Processing Speech…' : 'Continue to Dynamic Follow-up Questions'}
           </button>
+        </div>
+
+        {/* ── Cough Acoustic Signal Classifier (Distinct from Speech-to-Text) ── */}
+        <div style={{
+          width: '100%', maxWidth: 640, marginTop: 22,
+          background: 'var(--card)', border: '1px solid var(--border)',
+          borderRadius: 16, padding: '18px 20px',
+        }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+            <div>
+              <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text1)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <i className="bi-soundwave" style={{ color: '#8b5cf6' }} />
+                Cough Acoustic Pattern Screener (Experimental)
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 2 }}>
+                Optional acoustic signal analysis (WAV / OGG / MP3) — separate from voice speech-to-text.
+              </div>
+            </div>
+            <label className="vc-btn vc-btn-ghost vc-btn-sm" style={{ cursor: 'pointer' }}>
+              <i className="bi-upload" /> {coughLoading ? 'Analyzing…' : 'Analyze Cough Audio'}
+              <input
+                type="file"
+                accept="audio/*,.wav,.ogg,.mp3"
+                style={{ display: 'none' }}
+                onChange={async e => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  setCoughLoading(true);
+                  setCoughError('');
+                  try {
+                    const recId = sessionStorage.getItem('record_id') || undefined;
+                    const res = await integrationsApi.classifyCough(file, file.name, recId);
+                    setCoughResult(res.data);
+                  } catch (err: any) {
+                    setCoughError(err?.response?.data?.detail || 'Could not analyze cough audio');
+                  } finally {
+                    setCoughLoading(false);
+                  }
+                }}
+              />
+            </label>
+          </div>
+
+          {coughError && (
+            <div style={{ marginTop: 10, fontSize: 12, color: 'var(--red)' }}>
+              <i className="bi-exclamation-triangle" /> {coughError}
+            </div>
+          )}
+
+          {coughResult && (
+            <div style={{ marginTop: 12, padding: '12px 14px', borderRadius: 10, background: 'var(--bg2)', border: '1px solid var(--border)', fontSize: 12 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 6 }}>
+                <strong>Pattern: {String(coughResult.classification || '').replace(/_/g, ' ')}</strong>
+                <span style={{ fontFamily: 'var(--mono)', color: 'var(--teal)' }}>
+                  Acoustic Index: {coughResult.cough_risk_index}% · Bursts: {coughResult.features?.burst_count ?? 0} · Centroid: {coughResult.features?.spectral_centroid_hz ?? '—'} Hz
+                </span>
+              </div>
+              <p style={{ margin: '0 0 6px', color: 'var(--text2)' }}>{coughResult.interpretation}</p>
+              <div style={{ fontSize: 11, color: 'var(--text4)' }}>{coughResult.disclaimer}</div>
+            </div>
+          )}
         </div>
 
         {/* ── Tip ─────────────────────────────────────────────────── */}

@@ -1,5 +1,5 @@
 """
-VoiceCare PHC - Pydantic Models for MongoDB
+LungLens - Pydantic Models for MongoDB
 """
 from pydantic import BaseModel, EmailStr
 from typing import Optional
@@ -23,7 +23,7 @@ class SignupRequest(BaseModel):
 
     model_config = {"json_schema_extra": {"example": {
         "full_name": "Lakshmi Devi",
-        "email": "lakshmi.asha@nrhm.gov.in",
+        "email": "lakshmi.asha@lunglens.in",
         "password": "secure123",
         "confirm_password": "secure123",
         "role": "asha"

@@ -1,11 +1,11 @@
 import { useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { useToast } from '../../components/ToastProvider';
 import { useModal } from '../../components/ModalProvider';
 import { useProcessing } from '../../components/ProcessingProvider';
 import AppLayout from '../AppLayout';
 import './DoctorPages.css';
-import { doctorApi } from '../../api/client';
+import { doctorApi, integrationsApi } from '../../api/client';
 
 // ═══════════════════════════════════════
 // LIVE QUEUE
@@ -45,7 +45,6 @@ export function DoctorQueuePage() {
               <div className="vc-ph-sub">{stats ? `${stats.total} patients · ${stats.high_risk} high risk` : 'Loading…'}</div>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <div className="vc-online-pill"><div className="vc-o-dot" /><i className="bi-broadcast" style={{ fontSize: 11 }} /> Live</div>
               <button className="vc-btn vc-btn-ghost vc-btn-sm" onClick={fetchQueue}>
                 <i className="bi-arrow-clockwise" /> Refresh
               </button>
@@ -149,7 +148,11 @@ export function DoctorPatientDetailPage() {
   const [notesEditing, setNotesEditing] = useState(false);
   const audioRef = useRef<SpeechSynthesisUtterance | null>(null);
 
-  const recordId = new URLSearchParams(window.location.search).get('id');
+  const location = useLocation();
+  const recordId =
+    new URLSearchParams(location.search).get('id') ||
+    (location.state as any)?.recordId ||
+    null;
 
   useEffect(() => {
     if (!recordId) { setLoading(false); return; }
@@ -166,20 +169,72 @@ export function DoctorPatientDetailPage() {
       .finally(() => { setLoading(false); setTimeout(() => setAnimated(true), 80); });
   }, [recordId]);
 
+  const [chainInfo, setChainInfo] = useState<any>(null);
+  const [chainBusy, setChainBusy] = useState(false);
+
   const linkAbha = () => {
-    openModal('Link ABHA ID', 'Connect patient to Ayushman Bharat Digital Mission',
+    let phoneInput = record?.phone || '+91 98480 12345';
+    let abhaInput = record?.abha_number || '';
+    openModal('Link ABHA ID', 'Connect patient to Ayushman Bharat Digital Mission (ABDM)',
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div className="vc-alert vc-alert-teal"><i className="bi-info-circle" /> Patient will receive an OTP to verify identity.</div>
-        <div className="vc-form-group"><label>Patient phone number</label><input placeholder="+91 98765 43210" /></div>
-        <div className="vc-form-group"><label>ABHA number (if known)</label><input placeholder="14-digit ABHA number (optional)" /></div>
+        <div className="vc-alert vc-alert-teal"><i className="bi-info-circle" /> Generates consent artifact and attaches ABHA identifier to FHIR R4 Bundle.</div>
+        <div className="vc-form-group"><label>Patient phone number</label><input defaultValue={phoneInput} onChange={e => { phoneInput = e.target.value; }} placeholder="+91 98765 43210" /></div>
+        <div className="vc-form-group"><label>ABHA number (14 digits, optional)</label><input defaultValue={abhaInput} onChange={e => { abhaInput = e.target.value; }} placeholder="91-1234-5678-9012" /></div>
       </div>,
       <>
         <button className="vc-btn vc-btn-ghost vc-btn-sm" onClick={closeModal}><i className="bi-x" /> Cancel</button>
-        <button className="vc-btn vc-btn-teal vc-btn-sm" onClick={() => { closeModal(); showToast('ABHA link OTP sent to patient', 'var(--teal)', 'bi-phone-fill'); }}>
-          <i className="bi-send" /> Send OTP
+        <button className="vc-btn vc-btn-teal vc-btn-sm" onClick={async () => {
+          if (!recordId) return;
+          try {
+            const res = await integrationsApi.linkAbha(recordId, { phone: phoneInput, abha_number: abhaInput || undefined });
+            setRecord((prev: any) => ({ ...prev, abha_number: res.data.abha_number, abha_mode: res.data.mode }));
+            closeModal();
+            showToast(`ABHA linked (${res.data.abha_number} · ${res.data.mode})`, 'var(--teal)', 'bi-check2-circle');
+          } catch {
+            showToast('Failed to link ABHA ID', 'var(--red)', 'bi-exclamation-triangle');
+          }
+        }}>
+          <i className="bi-send" /> Link ABHA
         </button>
       </>
     );
+  };
+
+  const handleAnchorHash = async () => {
+    if (!recordId) return;
+    setChainBusy(true);
+    try {
+      const res = await integrationsApi.anchorRecord(recordId);
+      setChainInfo(res.data);
+      setRecord((prev: any) => ({
+        ...prev,
+        blockchain_tx_hash: res.data.tx_hash,
+        blockchain_content_hash: res.data.content_hash,
+        blockchain_mode: res.data.mode,
+      }));
+      showToast(`Record hash anchored (${res.data.mode})`, 'var(--teal)', 'bi-shield-check');
+    } catch {
+      showToast('Blockchain anchor failed', 'var(--red)', 'bi-exclamation-triangle');
+    } finally {
+      setChainBusy(false);
+    }
+  };
+
+  const handleDownloadFhir = async () => {
+    if (!recordId) return;
+    try {
+      const res = await integrationsApi.getFhirBundle(recordId);
+      const blob = new Blob([JSON.stringify(res.data, null, 2)], { type: 'application/fhir+json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `LungLens_FHIR_R4_${recordId.slice(0, 8)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('FHIR R4 Bundle downloaded', 'var(--teal)', 'bi-filetype-json');
+    } catch {
+      showToast('Could not export FHIR R4 Bundle', 'var(--red)', 'bi-exclamation-triangle');
+    }
   };
 
   const handlePlayTranscript = () => {
@@ -309,9 +364,22 @@ export function DoctorPatientDetailPage() {
             <div className="dp-info-row">
               <span>ABHA</span>
               <strong className="dp-link" onClick={linkAbha}>
-                Link <i className="bi-box-arrow-up-right" style={{ fontSize: 10 }} />
+                {record?.abha_number ? record.abha_number : <>Link <i className="bi-box-arrow-up-right" style={{ fontSize: 10 }} /></>}
               </strong>
             </div>
+            <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+              <button className="vc-btn vc-btn-ghost vc-btn-xs" disabled={chainBusy} onClick={handleAnchorHash}>
+                <i className="bi-shield-check" /> {record?.blockchain_tx_hash ? 'Anchored ✓' : (chainBusy ? 'Anchoring…' : 'Anchor Hash')}
+              </button>
+              <button className="vc-btn vc-btn-ghost vc-btn-xs" onClick={handleDownloadFhir}>
+                <i className="bi-filetype-json" /> FHIR R4
+              </button>
+            </div>
+            {(chainInfo?.tx_hash || record?.blockchain_tx_hash) && (
+              <div style={{ fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--dp-text-muted)', marginTop: 4 }} title={chainInfo?.content_hash || record?.blockchain_content_hash}>
+                {(chainInfo?.tx_hash || record?.blockchain_tx_hash).slice(0, 18)}… ({chainInfo?.mode || record?.blockchain_mode})
+              </div>
+            )}
           </div>
         </div>
 
@@ -420,60 +488,89 @@ export function DoctorPatientDetailPage() {
           {/* ─── RIGHT COLUMN ─── */}
           <div className="dp-col-right">
 
-            {/* SHAP Risk Breakdown */}
+            {/* SHAP Risk Breakdown (Real TreeExplainer Attributions) */}
             <div className="dp-section">
               <div className="dp-section-header">
                 <i className="bi-bar-chart-steps dp-icon-purple" />
                 <span>SHAP Risk Breakdown</span>
                 <span className="dp-section-badge" style={{ background: `${riskCol}15`, color: riskCol }}>
-                  {score}%
+                  {score}% · {record?.tb_shap_method || 'TreeExplainer'}
                 </span>
               </div>
 
-              {yesSymptoms.length > 0 ? (
-                <>
-                  <div className="dp-shap-group-label dp-label-red">
-                    <i className="bi-arrow-up-circle-fill" /> Increasing risk
-                  </div>
-                  {yesSymptoms.map((k, i) => (
-                    <div key={k} className="dp-shap-row">
-                      <div className="dp-shap-lbl">{SYMPTOM_LABELS[k] || k}</div>
-                      <div className="dp-shap-track">
-                        <div className="dp-shap-fill" style={{
-                          width: animated ? `${Math.max(90 - i * 7, 20)}%` : '0%',
-                          background: 'var(--red)',
-                          transition: `width .7s cubic-bezier(.4,0,.2,1) ${i * 0.06}s`,
-                        }} />
-                      </div>
-                      <div className="dp-shap-val dp-val-red">+YES</div>
-                    </div>
-                  ))}
-                </>
-              ) : (
-                <div className="dp-empty"><i className="bi-check2-all" /><span>No positive symptoms</span></div>
-              )}
+              {(() => {
+                const shapList: any[] = Array.isArray(record?.tb_shap) ? record.tb_shap : [];
+                const inc = shapList.filter(s => s.shap_value > 0);
+                const dec = shapList.filter(s => s.shap_value < 0);
 
-              {noSymptoms.length > 0 && (
-                <>
-                  <div className="dp-shap-divider" />
-                  <div className="dp-shap-group-label dp-label-green">
-                    <i className="bi-arrow-down-circle-fill" /> Reducing risk
-                  </div>
-                  {noSymptoms.slice(0, 6).map((k, i) => (
-                    <div key={k} className="dp-shap-row">
-                      <div className="dp-shap-lbl">{SYMPTOM_LABELS[k] || k}</div>
-                      <div className="dp-shap-track">
-                        <div className="dp-shap-fill" style={{
-                          width: animated ? `${Math.max(42 - i * 6, 8)}%` : '0%',
-                          background: 'var(--green)',
-                          transition: `width .7s cubic-bezier(.4,0,.2,1) ${i * 0.06}s`,
-                        }} />
-                      </div>
-                      <div className="dp-shap-val dp-val-green">−NO</div>
+                if (shapList.length === 0) {
+                  return <div className="dp-empty"><i className="bi-bar-chart" /><span>No SHAP feature attributions available</span></div>;
+                }
+
+                return (
+                  <>
+                    {inc.length > 0 ? (
+                      <>
+                        <div className="dp-shap-group-label dp-label-red">
+                          <i className="bi-arrow-up-circle-fill" /> Increasing TB risk ({inc.length})
+                        </div>
+                        {inc.map((s, i) => (
+                          <div key={s.feature} className="dp-shap-row">
+                            <div className="dp-shap-lbl">{s.label || s.feature}</div>
+                            <div className="dp-shap-track">
+                              <div className="dp-shap-fill" style={{
+                                width: animated ? `${Math.min(Math.max(s.contribution_pct, 6), 100)}%` : '0%',
+                                background: 'var(--red)',
+                                transition: `width .7s cubic-bezier(.4,0,.2,1) ${i * 0.05}s`,
+                              }} />
+                            </div>
+                            <div className="dp-shap-val dp-val-red">
+                              +{Number(s.shap_value).toFixed(3)}
+                            </div>
+                          </div>
+                        ))}
+                      </>
+                    ) : (
+                      <div className="dp-empty"><i className="bi-check2-all" /><span>No risk-increasing SHAP contributors</span></div>
+                    )}
+
+                    {dec.length > 0 && (
+                      <>
+                        <div className="dp-shap-divider" />
+                        <div className="dp-shap-group-label dp-label-green">
+                          <i className="bi-arrow-down-circle-fill" /> Reducing TB risk ({dec.length})
+                        </div>
+                        {dec.slice(0, 6).map((s, i) => (
+                          <div key={s.feature} className="dp-shap-row">
+                            <div className="dp-shap-lbl">{s.label || s.feature}</div>
+                            <div className="dp-shap-track">
+                              <div className="dp-shap-fill" style={{
+                                width: animated ? `${Math.min(Math.max(s.contribution_pct, 5), 100)}%` : '0%',
+                                background: 'var(--green)',
+                                transition: `width .7s cubic-bezier(.4,0,.2,1) ${i * 0.05}s`,
+                              }} />
+                            </div>
+                            <div className="dp-shap-val dp-val-green">
+                              {Number(s.shap_value).toFixed(3)}
+                            </div>
+                          </div>
+                        ))}
+                      </>
+                    )}
+                    <div style={{ marginTop: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: 11, fontFamily: 'var(--mono)', color: 'var(--dp-text-muted)' }}>
+                        Base E[f(x)]: {record?.tb_base_value ?? '—'}
+                      </span>
+                      <button
+                        className="vc-btn vc-btn-ghost vc-btn-sm"
+                        onClick={() => navigate(`/doctor/shap?id=${encodeURIComponent(record?.record_id || '')}`)}
+                      >
+                        <i className="bi-bar-chart-steps" /> Full SHAP Explorer
+                      </button>
                     </div>
-                  ))}
-                </>
-              )}
+                  </>
+                );
+              })()}
             </div>
 
             {/* L2 PDF Report */}
@@ -574,7 +671,7 @@ export function DoctorPatientDetailPage() {
                     </div>
                   ))
                   : <>
-                    <div className="dp-ai-item"><span className="dp-ai-num">1</span><span>Sputum AFB + CXR today at PHC</span></div>
+                    <div className="dp-ai-item"><span className="dp-ai-num">1</span><span>Sputum AFB + CXR today at Clinic</span></div>
                     <div className="dp-ai-item"><span className="dp-ai-num">2</span><span>GeneXpert at district hospital</span></div>
                     <div className="dp-ai-item"><span className="dp-ai-num">3</span><span>Refer within 24 hrs if positive</span></div>
                     <div className="dp-ai-item"><span className="dp-ai-num">4</span><span>Contact trace household contacts</span></div>
@@ -1003,18 +1100,68 @@ export function DoctorPatientDetailPage() {
 }
 
 // ═══════════════════════════════════════
-// CLINICAL ACTION
+// CLINICAL ACTION (DB-Backed Doctor Orders & Prescriptions)
 // ═══════════════════════════════════════
 export function DoctorActionPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { showToast } = useToast();
   const { openModal, closeModal } = useModal();
+
+  const initialId = new URLSearchParams(location.search).get('id') || (location.state as any)?.recordId || '';
+  const [queue, setQueue] = useState<any[]>([]);
+  const [selectedId, setSelectedId] = useState<string>(initialId);
+  const [record, setRecord] = useState<any>(null);
   const [approved, setApproved] = useState(false);
   const [ordered, setOrdered] = useState<Record<string, boolean>>({});
+  const [notes, setNotes] = useState('');
+  const [saving, setSaving] = useState(false);
 
-  const orderTest = (key: string, name: string) => {
-    setOrdered(p => ({ ...p, [key]: true }));
-    showToast(`${name} ordered`, 'var(--teal)', 'bi-flask');
+  useEffect(() => {
+    doctorApi.getQueue()
+      .then(res => {
+        const list = res.data?.queue || [];
+        setQueue(list);
+        if (!selectedId && list.length > 0) setSelectedId(list[0].record_id);
+      })
+      .catch(() => showToast('Could not load clinical queue', 'var(--red)', 'bi-exclamation-triangle'));
+  }, []);
+
+  useEffect(() => {
+    if (!selectedId) return;
+    doctorApi.getPatient(selectedId)
+      .then(res => {
+        const d = res.data;
+        setRecord(d);
+        setApproved(Boolean(d.clinical_action?.approved));
+        setOrdered(d.clinical_action?.tests_ordered || (d.l2_referred ? { l2: true } : {}));
+        setNotes(d.doctor_notes || '');
+      })
+      .catch(() => {});
+  }, [selectedId]);
+
+  const persistAction = async (nextApproved: boolean, nextOrdered: Record<string, boolean>, extra: any = {}) => {
+    if (!selectedId) return;
+    setSaving(true);
+    try {
+      await doctorApi.saveClinicalAction({
+        record_id: selectedId,
+        approved: nextApproved,
+        priority_override: extra.priority_override || record?.priority,
+        tests_ordered: nextOrdered,
+        prescription: extra.prescription || record?.clinical_action?.prescription,
+        emergency_referral: extra.emergency_referral ?? record?.clinical_action?.emergency_referral ?? false,
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const orderTest = async (key: string, name: string) => {
+    const next = { ...ordered, [key]: !ordered[key] };
+    setOrdered(next);
+    await persistAction(approved, next);
+    showToast(`${name} ${next[key] ? 'ordered & saved' : 'removed'}`, 'var(--teal)', 'bi-flask');
   };
 
   const tests = [
@@ -1024,49 +1171,113 @@ export function DoctorActionPage() {
     { key: 'blood', name: 'Blood panel', icon: 'bi-plus-circle-fill' },
     {
       key: 'prescribe', name: 'Prescribe', icon: 'bi-capsule',
-      action: () => openModal('Prescribe medication', 'AI-drafted plan — your approval legally activates it',
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div className="vc-alert vc-alert-amber"><i className="bi-exclamation-triangle-fill" /> NMC Act — only licensed doctors may prescribe.</div>
-          <div className="vc-form-group"><label>Medication</label>
-            <select><option>Isoniazid (INH) 300mg</option><option>Rifampicin 600mg</option><option>Pyrazinamide 1500mg</option></select>
-          </div>
-          <div className="vc-form-group"><label>Duration</label>
-            <select><option>6 months — DOTS standard</option><option>18–24 months — MDR-TB regimen</option></select>
-          </div>
-        </div>,
-        <><button className="vc-btn vc-btn-ghost vc-btn-sm" onClick={closeModal}><i className="bi-x" /> Cancel</button>
-          <button className="vc-btn vc-btn-teal vc-btn-sm" onClick={() => { closeModal(); showToast('Medication plan approved', 'var(--green)', 'bi-capsule'); }}><i className="bi-check2" /> Approve</button></>
-      )
+      action: () => {
+        let med = 'HRZE (DOTS Cat-I) Standard Regimen';
+        let dur = '6 months — NTEP DOTS standard';
+        openModal('Prescribe medication', 'Physician sign-off — saved to patient record',
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div className="vc-alert vc-alert-amber"><i className="bi-exclamation-triangle-fill" /> NMC Act — only licensed doctors may prescribe.</div>
+            <div className="vc-form-group"><label>Regimen</label>
+              <select defaultValue={med} onChange={e => { med = e.target.value; }}>
+                <option>HRZE (DOTS Cat-I) Standard Regimen</option>
+                <option>Isoniazid (INH) 300mg</option>
+                <option>Rifampicin 600mg</option>
+                <option>Bedaquiline + Pretomanid + Linezolid (MDR-TB)</option>
+              </select>
+            </div>
+            <div className="vc-form-group"><label>Duration</label>
+              <select defaultValue={dur} onChange={e => { dur = e.target.value; }}>
+                <option>6 months — NTEP DOTS standard</option>
+                <option>18–24 months — MDR-TB regimen</option>
+              </select>
+            </div>
+          </div>,
+          <><button className="vc-btn vc-btn-ghost vc-btn-sm" onClick={closeModal}><i className="bi-x" /> Cancel</button>
+            <button className="vc-btn vc-btn-teal vc-btn-sm" onClick={async () => {
+              const next = { ...ordered, prescribe: true };
+              setOrdered(next);
+              await persistAction(approved, next, { prescription: { medication: med, duration: dur } });
+              closeModal();
+              showToast('Prescription saved to clinical record', 'var(--green)', 'bi-capsule');
+            }}><i className="bi-check2" /> Approve &amp; Save</button></>
+        );
+      }
     },
-    { key: 'trace', name: 'Contact trace', icon: 'bi-diagram-3', action: () => navigate('/doctor/trace') },
-    { key: 'tele', name: 'Teleconsult', icon: 'bi-camera-video', action: () => navigate('/doctor/tele') },
+    { key: 'trace', name: 'Contact trace', icon: 'bi-diagram-3', action: () => navigate(`/doctor/trace?id=${encodeURIComponent(selectedId)}`) },
+    { key: 'tele', name: 'Teleconsult', icon: 'bi-camera-video', action: () => navigate(`/doctor/tele?id=${encodeURIComponent(selectedId)}`) },
     {
       key: 'emerg', name: 'Emergency ref', icon: 'bi-alarm-fill', danger: true,
-      action: () => openModal('Emergency referral', 'P1 Critical — immediate district hospital transfer',
-        <div className="vc-alert vc-alert-red"><i className="bi-exclamation-octagon-fill" /> This will immediately alert the district hospital.</div>,
+      action: () => openModal('Emergency referral', 'Dispatch priority referral to District Hospital / Nodal DR-TB Centre',
+        <div className="vc-alert vc-alert-red"><i className="bi-exclamation-octagon-fill" /> Marks record as emergency transfer and logs notification.</div>,
         <><button className="vc-btn vc-btn-ghost vc-btn-sm" onClick={closeModal}><i className="bi-x" /> Cancel</button>
-          <button className="vc-btn vc-btn-red vc-btn-sm" onClick={() => { closeModal(); showToast('Emergency referral sent', '#ef4444', 'bi-alarm-fill'); }}><i className="bi-send-fill" /> Send emergency referral</button></>
+          <button className="vc-btn vc-btn-red vc-btn-sm" onClick={async () => {
+            const next = { ...ordered, emerg: true };
+            setOrdered(next);
+            await persistAction(true, next, { emergency_referral: true });
+            closeModal();
+            showToast('Emergency referral saved', '#ef4444', 'bi-alarm-fill');
+          }}><i className="bi-send-fill" /> Confirm Emergency Referral</button></>
       )
     },
   ];
+
+  const prio = record?.priority || 'P3';
+  const riskPct = record?.tb_risk_score ?? 0;
 
   return (
     <AppLayout>
       <div className="vc-page">
         <div className="vc-page-header">
-          <div className="vc-ph-title">Clinical Action</div>
-          <div className="vc-ph-sub">Ramesh K., 45M · P1 Critical · TB risk 78%</div>
+          <div className="vc-ph-row">
+            <div>
+              <div className="vc-ph-title">Clinical Action</div>
+              <div className="vc-ph-sub">
+                {record ? `${record.patient_name} · ${prio} · TB risk ${riskPct}%` : 'Select a queued patient below'}
+              </div>
+            </div>
+            {queue.length > 0 && (
+              <select value={selectedId} onChange={e => setSelectedId(e.target.value)} style={{ maxWidth: 260 }}>
+                {queue.map(q => (
+                  <option key={q.record_id} value={q.record_id}>
+                    {q.patient_name} · {q.priority} ({q.tb_risk_score}%)
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
         </div>
         <div className="action-grid-layout">
           <div>
             <div className="vc-card" style={{ marginBottom: 14 }}>
               <div className="vc-sec-title"><i className="bi-clipboard2-check" /> Triage decision</div>
               <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
-                <button className="vc-btn vc-btn-teal vc-btn-sm" style={{ background: approved ? 'var(--green)' : undefined }}
-                  onClick={() => { setApproved(true); showToast('P1 triage confirmed — Ramesh K.', 'var(--green)', 'bi-check-circle-fill'); }}>
-                  <i className="bi-check-lg" /> {approved ? 'P1 Approved' : 'Approve P1'}
+                <button className="vc-btn vc-btn-teal vc-btn-sm" disabled={saving || !selectedId} style={{ background: approved ? 'var(--green)' : undefined }}
+                  onClick={async () => {
+                    setApproved(true);
+                    await persistAction(true, ordered);
+                    showToast(`${prio} triage approved for ${record?.patient_name || 'patient'}`, 'var(--green)', 'bi-check-circle-fill');
+                  }}>
+                  <i className="bi-check-lg" /> {approved ? `${prio} Approved` : `Approve ${prio}`}
                 </button>
-                <button className="vc-btn vc-btn-ghost vc-btn-sm" onClick={() => showToast('Override modal', 'var(--purple)', 'bi-pencil-fill')}>
+                <button className="vc-btn vc-btn-ghost vc-btn-sm" disabled={!selectedId} onClick={() => {
+                  let nextPrio = prio;
+                  openModal('Override Triage Priority', `Update priority tier for ${record?.patient_name}`,
+                    <div className="vc-form-group"><label>New Priority</label>
+                      <select defaultValue={prio} onChange={e => { nextPrio = e.target.value; }}>
+                        <option value="P1">P1 CRITICAL</option>
+                        <option value="P2">P2 URGENT</option>
+                        <option value="P3">P3 MODERATE</option>
+                        <option value="P4">P4 ROUTINE</option>
+                      </select>
+                    </div>,
+                    <button className="vc-btn vc-btn-teal vc-btn-sm" onClick={async () => {
+                      await persistAction(approved, ordered, { priority_override: nextPrio });
+                      setRecord((r: any) => ({ ...r, priority: nextPrio }));
+                      closeModal();
+                      showToast(`Priority updated to ${nextPrio}`, 'var(--purple)', 'bi-pencil-fill');
+                    }}>Save Override</button>
+                  );
+                }}>
                   <i className="bi-pencil-fill" /> Override priority
                 </button>
               </div>
@@ -1088,9 +1299,12 @@ export function DoctorActionPage() {
                     borderColor: ordered['l2'] ? 'var(--green)' : '#8b5cf6',
                     color: ordered['l2'] ? 'var(--green)' : '#8b5cf6',
                   }}
-                  onClick={() => {
-                    if (ordered['l2']) return;
-                    setOrdered(p => ({ ...p, l2: true }));
+                  onClick={async () => {
+                    if (ordered['l2'] || !selectedId) return;
+                    const next = { ...ordered, l2: true };
+                    setOrdered(next);
+                    await doctorApi.referToL2(selectedId, notes || 'Referred from Doctor Clinical Action');
+                    await persistAction(approved, next);
                     showToast('Patient referred to L2 TB Detection — profile updated', '#8b5cf6', 'bi-send-fill');
                   }}
                 >
@@ -1101,22 +1315,24 @@ export function DoctorActionPage() {
             </div>
           </div>
           <div className="vc-card">
-            <div className="vc-sec-title"><i className="bi-robot" /> AI agent recommendation</div>
+            <div className="vc-sec-title"><i className="bi-robot" /> AI triage recommendation ({prio})</div>
             <div style={{ background: 'var(--bg3)', borderRadius: 8, padding: 14, fontSize: 13, lineHeight: 1.9, borderLeft: '3px solid var(--purple)', color: 'var(--text2)', marginBottom: 16 }}>
-              1. Sputum AFB + CXR today at PHC<br />
-              2. GeneXpert at district hospital<br />
-              3. Refer within 24 hrs if positive<br />
-              4. Contact trace 3 household contacts<br />
-              5. WhatsApp reminder to patient
+              {(record?.tb_explanation && record.tb_explanation.length > 0)
+                ? record.tb_explanation.map((f: string, idx: number) => <div key={idx}>{idx + 1}. {f}</div>)
+                : <div>1. Order Sputum AFB + CXR &amp; review GeneXpert criteria<br />2. Evaluate household contacts</div>
+              }
             </div>
             <div className="vc-sec-title"><i className="bi-pencil-square" /> Doctor notes</div>
-            <textarea style={{ height: 100, resize: 'none', width: '100%' }} placeholder="Add clinical notes, observations, or reasoning…" />
+            <textarea value={notes} onChange={e => setNotes(e.target.value)} style={{ height: 100, resize: 'none', width: '100%' }} placeholder="Add clinical notes, observations, or reasoning…" />
             <div style={{ marginTop: 12, display: 'flex', gap: 8 }}>
-              <button className="vc-btn vc-btn-teal vc-btn-sm" style={{ flex: 1 }} onClick={() => showToast('Clinical notes saved', 'var(--green)', 'bi-check2')}>
+              <button className="vc-btn vc-btn-teal vc-btn-sm" style={{ flex: 1 }} disabled={!selectedId} onClick={async () => {
+                await doctorApi.saveNotes(selectedId, notes);
+                showToast('Clinical notes saved to DB', 'var(--green)', 'bi-check2');
+              }}>
                 <i className="bi-floppy2-fill" /> Save notes
               </button>
-              <button className="vc-btn vc-btn-purple vc-btn-sm" onClick={() => navigate('/doctor/referral')}><i className="bi-file-earmark-medical" /></button>
-              <button className="vc-btn vc-btn-ghost vc-btn-sm" onClick={() => navigate('/doctor/queue')}><i className="bi-arrow-left" /></button>
+              <button className="vc-btn vc-btn-purple vc-btn-sm" title="Referral Sheet" onClick={() => navigate(`/doctor/referral?id=${encodeURIComponent(selectedId)}`)}><i className="bi-file-earmark-medical" /></button>
+              <button className="vc-btn vc-btn-ghost vc-btn-sm" title="Back to Queue" onClick={() => navigate('/doctor/queue')}><i className="bi-arrow-left" /></button>
             </div>
           </div>
         </div>
@@ -1126,40 +1342,104 @@ export function DoctorActionPage() {
 }
 
 // ═══════════════════════════════════════
-// TELECONSULT
+// TELECONSULT (DB Patient + Real Browser WebRTC Preview)
 // ═══════════════════════════════════════
 export function DoctorTelePage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { showToast } = useToast();
   const { openModal, closeModal } = useModal();
-  const [seconds, setSeconds] = useState(252);
+
+  const initialId = new URLSearchParams(location.search).get('id') || '';
+  const [queue, setQueue] = useState<any[]>([]);
+  const [selectedId, setSelectedId] = useState<string>(initialId);
+  const [record, setRecord] = useState<any>(null);
+
+  const [seconds, setSeconds] = useState(0);
   const [micOn, setMicOn] = useState(true);
   const [camOn, setCamOn] = useState(true);
+  const [mediaErr, setMediaErr] = useState('');
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
   const timerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    timerRef.current = setInterval(() => setSeconds(s => s + 1), 1000);
-    return () => { if (timerRef.current) clearInterval(timerRef.current); };
+    doctorApi.getQueue()
+      .then(res => {
+        const list = res.data?.queue || [];
+        setQueue(list);
+        if (!selectedId && list.length > 0) setSelectedId(list[0].record_id);
+      })
+      .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (!selectedId) return;
+    doctorApi.getPatient(selectedId).then(r => setRecord(r.data)).catch(() => {});
+  }, [selectedId]);
+
+  useEffect(() => {
+    timerRef.current = window.setInterval(() => setSeconds(s => s + 1), 1000);
+    if (navigator.mediaDevices?.getUserMedia) {
+      navigator.mediaDevices.getUserMedia({ video: true, audio: true })
+        .then(stream => {
+          streamRef.current = stream;
+          if (videoRef.current) videoRef.current.srcObject = stream;
+        })
+        .catch(() => setMediaErr('Camera/mic permission unavailable — clinical audio/notes mode active'));
+    } else {
+      setMediaErr('WebRTC camera API unavailable in current browser context');
+    }
+    return () => {
+      if (timerRef.current) clearInterval(timerRef.current);
+      streamRef.current?.getTracks().forEach(t => t.stop());
+    };
+  }, []);
+
+  const toggleMic = () => {
+    const next = !micOn;
+    streamRef.current?.getAudioTracks().forEach(t => { t.enabled = next; });
+    setMicOn(next);
+    showToast(next ? 'Microphone unmuted' : 'Microphone muted', next ? 'var(--teal)' : '#ff7070', next ? 'bi-mic-fill' : 'bi-mic-mute-fill');
+  };
+
+  const toggleCam = () => {
+    const next = !camOn;
+    streamRef.current?.getVideoTracks().forEach(t => { t.enabled = next; });
+    setCamOn(next);
+    showToast(next ? 'Camera enabled' : 'Camera paused', next ? 'var(--teal)' : '#ff7070', 'bi-camera-video');
+  };
 
   const fmt = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 
   const endCall = () => {
-    openModal('End teleconsult?', 'This will disconnect the video call with the patient.',
-      <div className="vc-alert vc-alert-amber"><i className="bi-exclamation-triangle-fill" /> Make sure you have saved all notes before ending.</div>,
+    openModal('End teleconsult?', 'This will stop local media streams and end the consultation session.',
+      <div className="vc-alert vc-alert-amber"><i className="bi-exclamation-triangle-fill" /> Clinical orders remain saved in the patient record.</div>,
       <><button className="vc-btn vc-btn-ghost vc-btn-sm" onClick={closeModal}><i className="bi-telephone" /> Keep connected</button>
-        <button className="vc-btn vc-btn-red vc-btn-sm" onClick={() => { closeModal(); showToast('Teleconsult ended', '#ef4444', 'bi-telephone-x-fill'); }}><i className="bi-telephone-x-fill" /> End call</button></>
+        <button className="vc-btn vc-btn-red vc-btn-sm" onClick={() => {
+          streamRef.current?.getTracks().forEach(t => t.stop());
+          closeModal();
+          showToast('Teleconsult ended', '#ef4444', 'bi-telephone-x-fill');
+          navigate('/doctor/queue');
+        }}><i className="bi-telephone-x-fill" /> End call</button></>
     );
   };
 
+  const orderQuick = async (testKey: string, label: string) => {
+    if (!selectedId) return;
+    await doctorApi.saveClinicalAction({ record_id: selectedId, tests_ordered: { [testKey]: true } });
+    showToast(`${label} ordered & saved`, 'var(--teal)', 'bi-flask');
+  };
+
   const controls = [
-    { icon: micOn ? 'bi-mic-fill' : 'bi-mic-mute-fill', active: micOn, action: () => { setMicOn(m => !m); showToast(micOn ? 'Microphone muted' : 'Microphone on', micOn ? '#ff7070' : 'var(--teal)', micOn ? 'bi-mic-mute-fill' : 'bi-mic-fill'); } },
-    { icon: camOn ? 'bi-camera-video-fill' : 'bi-camera-video-off-fill', active: camOn, action: () => { setCamOn(c => !c); showToast(camOn ? 'Camera off' : 'Camera on', camOn ? '#ff7070' : 'var(--teal)', 'bi-camera-video'); } },
-    { icon: 'bi-display', active: false, action: () => showToast('Screen share started', 'var(--teal)', 'bi-display') },
-    { icon: 'bi-chat-dots-fill', active: false, action: () => showToast('In-call chat opened', 'var(--teal)', 'bi-chat-dots') },
-    { icon: 'bi-record-circle', active: false, action: () => showToast('Recording started', 'var(--teal)', 'bi-record-circle') },
+    { icon: micOn ? 'bi-mic-fill' : 'bi-mic-mute-fill', active: micOn, action: toggleMic },
+    { icon: camOn ? 'bi-camera-video-fill' : 'bi-camera-video-off-fill', active: camOn, action: toggleCam },
     { icon: 'bi-telephone-x-fill', danger: true, active: false, action: endCall },
   ];
+
+  const positiveAnswers = Object.entries(record?.symptom_answers || {})
+    .filter(([, v]) => v === 'yes' || v === true || (typeof v === 'number' && v > 0))
+    .map(([k]) => SYMPTOM_LABELS[k] || k);
 
   return (
     <AppLayout>
@@ -1168,17 +1448,33 @@ export function DoctorTelePage() {
           <div className="vc-ph-row">
             <div>
               <div className="vc-ph-title">Teleconsult</div>
-              <div className="vc-ph-sub">Lakshmi D., 32F · P1 Critical · Breathlessness + fever</div>
+              <div className="vc-ph-sub">
+                {record ? `${record.patient_name} · ${record.language || 'English'} · ${record.priority || 'P3'}` : 'Loading patient from queue…'}
+              </div>
             </div>
-            <div className="vc-online-pill"><div className="vc-o-dot" /><i className="bi-wifi" style={{ fontSize: 11 }} /> Connected</div>
+            {queue.length > 0 && (
+              <select value={selectedId} onChange={e => setSelectedId(e.target.value)} style={{ maxWidth: 250 }}>
+                {queue.map(q => (
+                  <option key={q.record_id} value={q.record_id}>
+                    {q.patient_name} ({q.priority} · {q.tb_risk_score}%)
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
         </div>
         <div className="tele-grid">
           <div>
-            <div className="video-frame">
-              <i className="bi-camera-video-fill" style={{ fontSize: 48, color: 'var(--text4)', opacity: .3 }} />
-              <div style={{ fontSize: 13, color: 'var(--text4)' }}>Patient video feed — Lakshmi D.</div>
-              <div style={{ fontSize: 11, color: 'var(--text4)', fontFamily: 'var(--mono)' }}>HD connected · 32ms latency</div>
+            <div className="video-frame" style={{ position: 'relative', overflow: 'hidden' }}>
+              <video ref={videoRef} autoPlay muted playsInline style={{ width: '100%', height: '100%', objectFit: 'cover', display: mediaErr || !camOn ? 'none' : 'block', borderRadius: 12 }} />
+              {(mediaErr || !camOn) && (
+                <>
+                  <i className="bi-camera-video-fill" style={{ fontSize: 48, color: 'var(--text4)', opacity: .3 }} />
+                  <div style={{ fontSize: 13, color: 'var(--text4)' }}>
+                    {mediaErr || `Camera paused — ${record?.patient_name || 'Patient'}`}
+                  </div>
+                </>
+              )}
               <div className="vid-timer">
                 <i className="bi-record-circle-fill" style={{ fontSize: 10, color: 'var(--red)', marginRight: 4 }} />{fmt(seconds)}
               </div>
@@ -1199,39 +1495,35 @@ export function DoctorTelePage() {
                   <i className="bi-person-fill" style={{ color: 'var(--purple)', fontSize: 18 }} />
                 </div>
                 <div>
-                  <div style={{ fontWeight: 600, fontSize: 14 }}>Lakshmi D.</div>
-                  <div style={{ fontSize: 11, color: 'var(--text4)' }}>32F · Hindi · P1 Critical</div>
+                  <div style={{ fontWeight: 600, fontSize: 14 }}>{record?.patient_name || '—'}</div>
+                  <div style={{ fontSize: 11, color: 'var(--text4)' }}>{record?.language || 'English'} · {record?.priority || 'P3'}</div>
                 </div>
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                <span className="vc-tag vc-tag-red"><i className="bi-lungs" /> Breathlessness</span>
-                <span className="vc-tag vc-tag-amber"><i className="bi-thermometer-high" /> Fever 5 days</span>
-                <span className="vc-tag vc-tag-amber"><i className="bi-heart-pulse" /> SpO2 92%</span>
+                {positiveAnswers.length > 0 ? positiveAnswers.slice(0, 5).map(lbl => (
+                  <span key={lbl} className="vc-tag vc-tag-red"><i className="bi-exclamation-circle" /> {lbl}</span>
+                )) : <span style={{ fontSize: 12, color: 'var(--text4)' }}>No positive symptoms flagged</span>}
               </div>
             </div>
             <div className="vc-card">
               <div className="vc-sec-title"><i className="bi-activity" /> TB risk score</div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-                <div style={{ fontFamily: 'var(--head)', fontSize: 40, fontWeight: 800, color: 'var(--amber)', letterSpacing: -1 }}>42%</div>
+                <div style={{ fontFamily: 'var(--head)', fontSize: 40, fontWeight: 800, color: (record?.tb_risk_score ?? 0) >= 65 ? 'var(--red)' : 'var(--amber)', letterSpacing: -1 }}>
+                  {record?.tb_risk_score ?? 0}%
+                </div>
                 <div>
-                  <span className="vc-badge vc-badge-p2">MODERATE</span>
-                  <div style={{ fontSize: 11, color: 'var(--text4)', marginTop: 4 }}>GeneXpert recommended</div>
+                  <span className="vc-badge vc-badge-p2">{String(record?.tb_risk_level || 'low').toUpperCase()}</span>
+                  <div style={{ fontSize: 11, color: 'var(--text4)', marginTop: 4 }}>{record?.ml_model || 'XGBoost Triage'}</div>
                 </div>
               </div>
             </div>
             <div className="vc-card">
               <div className="vc-sec-title"><i className="bi-lightning-charge-fill" /> Quick actions</div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-                {[
-                  { label: 'Order Sputum AFB', icon: 'bi-droplet-fill', action: () => showToast('Sputum AFB ordered', 'var(--teal)', 'bi-flask') },
-                  { label: 'Order GeneXpert', icon: 'bi-diagram-2-fill', action: () => showToast('GeneXpert ordered', 'var(--teal)', 'bi-flask') },
-                  { label: 'Generate referral', icon: 'bi-file-earmark-medical', action: () => navigate('/doctor/referral') },
-                  { label: 'Contact tracing', icon: 'bi-diagram-3', action: () => navigate('/doctor/trace') },
-                ].map(a => (
-                  <button key={a.label} className="vc-btn vc-btn-ghost vc-btn-sm" onClick={a.action}>
-                    <i className={a.icon} /> {a.label}
-                  </button>
-                ))}
+                <button className="vc-btn vc-btn-ghost vc-btn-sm" onClick={() => orderQuick('sputum', 'Sputum AFB')}><i className="bi-droplet-fill" /> Order Sputum AFB</button>
+                <button className="vc-btn vc-btn-ghost vc-btn-sm" onClick={() => orderQuick('genexpert', 'GeneXpert')}><i className="bi-diagram-2-fill" /> Order GeneXpert</button>
+                <button className="vc-btn vc-btn-ghost vc-btn-sm" onClick={() => navigate(`/doctor/referral?id=${encodeURIComponent(selectedId)}`)}><i className="bi-file-earmark-medical" /> Generate referral</button>
+                <button className="vc-btn vc-btn-ghost vc-btn-sm" onClick={() => navigate(`/doctor/trace?id=${encodeURIComponent(selectedId)}`)}><i className="bi-diagram-3" /> Contact tracing</button>
               </div>
             </div>
           </div>
@@ -1242,10 +1534,332 @@ export function DoctorTelePage() {
 }
 
 // ═══════════════════════════════════════
-// SHAP DETAIL PAGE (stub — redirects to queue)
+// CONTACT TRACING PAGE (/doctor/trace)
+// ═══════════════════════════════════════
+export function DoctorTracePage() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { showToast } = useToast();
+  const initialId = new URLSearchParams(location.search).get('id') || '';
+  const [cases, setCases] = useState<any[]>([]);
+  const [selectedId, setSelectedId] = useState<string>(initialId);
+  const [name, setName] = useState('');
+  const [relation, setRelation] = useState('Household Member');
+  const [phone, setPhone] = useState('');
+  const [symptomatic, setSymptomatic] = useState(false);
+
+  const load = () => {
+    doctorApi.getTraceCases()
+      .then(res => {
+        const list = res.data?.cases || [];
+        setCases(list);
+        if (!selectedId && list.length > 0) setSelectedId(list[0].record_id);
+      })
+      .catch(() => {});
+  };
+  useEffect(() => { load(); }, []);
+
+  const currentCase = cases.find(c => c.record_id === selectedId) || cases[0];
+
+  const handleAdd = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentCase || !name.trim()) return;
+    try {
+      await doctorApi.addTracedContact(currentCase.record_id, { name, relation, phone, symptomatic });
+      setName(''); setPhone(''); setSymptomatic(false);
+      showToast('Household contact added to DB record', 'var(--teal)', 'bi-check2-circle');
+      load();
+    } catch {
+      showToast('Could not save contact trace', 'var(--red)', 'bi-exclamation-triangle');
+    }
+  };
+
+  return (
+    <AppLayout>
+      <div className="vc-page">
+        <div className="vc-page-header">
+          <div className="vc-ph-row">
+            <div>
+              <div className="vc-ph-title">Household Contact Tracing</div>
+              <div className="vc-ph-sub">NTEP reverse/household contact screening log linked to TB triage records</div>
+            </div>
+            <button className="vc-btn vc-btn-ghost vc-btn-sm" onClick={() => navigate('/doctor/queue')}><i className="bi-arrow-left" /> Queue</button>
+          </div>
+        </div>
+        <div className="two-col-row">
+          <div className="vc-card">
+            <div className="vc-sec-title"><i className="bi-person-plus-fill" /> Log Household Contact</div>
+            <div className="vc-form-group" style={{ marginBottom: 12 }}>
+              <label>Index Patient</label>
+              <select value={currentCase?.record_id || ''} onChange={e => setSelectedId(e.target.value)}>
+                {cases.map(c => <option key={c.record_id} value={c.record_id}>{c.patient_name} · {c.priority} ({c.tb_risk_score}%)</option>)}
+              </select>
+            </div>
+            <form onSubmit={handleAdd} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div className="vc-form-group"><label>Contact Name</label><input value={name} onChange={e => setName(e.target.value)} required placeholder="Full name" /></div>
+              <div className="vc-form-group"><label>Relation</label>
+                <select value={relation} onChange={e => setRelation(e.target.value)}>
+                  <option>Household Member</option><option>Spouse</option><option>Child (&lt;5 yrs)</option><option>Co-worker</option>
+                </select>
+              </div>
+              <div className="vc-form-group"><label>Phone</label><input value={phone} onChange={e => setPhone(e.target.value)} placeholder="+91 98765 43210" /></div>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+                <input type="checkbox" checked={symptomatic} onChange={e => setSymptomatic(e.target.checked)} /> Contact reports cough/fever symptoms
+              </label>
+              <button type="submit" className="vc-btn vc-btn-teal vc-btn-sm"><i className="bi-plus-lg" /> Add Traced Contact</button>
+            </form>
+          </div>
+          <div className="vc-card">
+            <div className="vc-sec-title"><i className="bi-diagram-3-fill" /> Recorded Contacts ({currentCase?.contacts?.length || 0})</div>
+            {(currentCase?.contacts || []).length === 0 ? (
+              <div style={{ color: 'var(--text4)', fontSize: 13, padding: '20px 0' }}>No contacts recorded yet for this index patient.</div>
+            ) : (currentCase.contacts.map((ct: any) => (
+              <div key={ct.contact_id} style={{ padding: '10px 0', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div>
+                  <div style={{ fontWeight: 600, fontSize: 13 }}>{ct.name} <span style={{ color: 'var(--text4)', fontWeight: 400 }}>· {ct.relation}</span></div>
+                  <div style={{ fontSize: 11, color: 'var(--text4)' }}>{ct.phone || 'No phone'} · Status: {ct.screening_status}</div>
+                </div>
+                <span className={`vc-tag ${ct.symptomatic ? 'vc-tag-red' : 'vc-tag-green'}`}>{ct.symptomatic ? 'Symptomatic' : 'Asymptomatic'}</span>
+              </div>
+            )))}
+          </div>
+        </div>
+      </div>
+    </AppLayout>
+  );
+}
+
+// ═══════════════════════════════════════
+// REFERRAL SLIP GENERATOR (/doctor/referral)
+// ═══════════════════════════════════════
+export function DoctorReferralPage() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { showToast } = useToast();
+  const initialId = new URLSearchParams(location.search).get('id') || '';
+  const [queue, setQueue] = useState<any[]>([]);
+  const [selectedId, setSelectedId] = useState<string>(initialId);
+  const [record, setRecord] = useState<any>(null);
+  const [facility, setFacility] = useState('District TB Centre (DTC) — Chittoor');
+  const [referralNotes, setReferralNotes] = useState('');
+
+  useEffect(() => {
+    doctorApi.getQueue().then(r => {
+      const q = r.data?.queue || [];
+      setQueue(q);
+      if (!selectedId && q.length > 0) setSelectedId(q[0].record_id);
+    }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!selectedId) return;
+    doctorApi.getPatient(selectedId).then(r => {
+      setRecord(r.data);
+      setReferralNotes(r.data.l2_referral_notes || '');
+    }).catch(() => {});
+  }, [selectedId]);
+
+  const submitReferral = async () => {
+    if (!selectedId) return;
+    try {
+      await doctorApi.referToL2(selectedId, `${facility}: ${referralNotes}`);
+      showToast('L2 / District Hospital referral recorded & synced', 'var(--teal)', 'bi-check2-circle');
+    } catch {
+      showToast('Referral save failed', 'var(--red)', 'bi-exclamation-triangle');
+    }
+  };
+
+  return (
+    <AppLayout>
+      <div className="vc-page">
+        <div className="vc-page-header">
+          <div className="vc-ph-row">
+            <div>
+              <div className="vc-ph-title">L2 / District TB Referral Sheet</div>
+              <div className="vc-ph-sub">Generate and persist official NTEP referral record to Level 2 diagnostics</div>
+            </div>
+            <button className="vc-btn vc-btn-ghost vc-btn-sm" onClick={() => navigate('/doctor/queue')}><i className="bi-arrow-left" /> Queue</button>
+          </div>
+        </div>
+        <div className="vc-card" style={{ maxWidth: 680 }}>
+          <div className="vc-form-group" style={{ marginBottom: 12 }}>
+            <label>Select Patient</label>
+            <select value={selectedId} onChange={e => setSelectedId(e.target.value)}>
+              {queue.map(q => <option key={q.record_id} value={q.record_id}>{q.patient_name} · {q.priority} ({q.tb_risk_score}%)</option>)}
+            </select>
+          </div>
+          <div className="vc-form-group" style={{ marginBottom: 12 }}>
+            <label>Receiving Facility</label>
+            <select value={facility} onChange={e => setFacility(e.target.value)}>
+              <option>District TB Centre (DTC) — Chittoor</option>
+              <option>SVIMS Pulmonary Diagnostic Unit — Tirupati</option>
+              <option>Sub-District Hospital CBNAAT Hub — Kuppam</option>
+            </select>
+          </div>
+          <div className="vc-form-group" style={{ marginBottom: 14 }}>
+            <label>Clinical Referral Notes</label>
+            <textarea value={referralNotes} onChange={e => setReferralNotes(e.target.value)} rows={4} placeholder="Specify sputum/CXR/GeneXpert indications…" />
+          </div>
+          {record && (
+            <div style={{ padding: 12, borderRadius: 8, background: 'var(--bg3)', fontSize: 12, marginBottom: 14 }}>
+              <strong>Summary:</strong> {record.patient_name} · TB Risk {record.tb_risk_score}% ({record.priority}) · Status: {record.l2_referred ? 'Referred to L2' : 'Pending Referral'}
+            </div>
+          )}
+          <div style={{ display: 'flex', gap: 10 }}>
+            <button className="vc-btn vc-btn-teal vc-btn-sm" onClick={submitReferral}><i className="bi-send-fill" /> Issue &amp; Save Referral</button>
+            <button className="vc-btn vc-btn-ghost vc-btn-sm" onClick={() => window.print()}><i className="bi-printer" /> Print Referral</button>
+          </div>
+        </div>
+      </div>
+    </AppLayout>
+  );
+}
+
+// ═══════════════════════════════════════
+// SHAP EXPLAINABILITY DETAIL PAGE
 // ═══════════════════════════════════════
 export function DoctorShapPage() {
   const navigate = useNavigate();
-  useEffect(() => { navigate('/doctor/queue', { replace: true }); }, []);
-  return null;
+  const location = useLocation();
+  const { showToast } = useToast();
+
+  const initialId = new URLSearchParams(location.search).get('id') || '';
+  const [overview, setOverview] = useState<any>(null);
+  const [selectedId, setSelectedId] = useState<string>(initialId);
+  const [patientShap, setPatientShap] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    setLoading(true);
+    doctorApi.getShapOverview()
+      .then(res => {
+        setOverview(res.data);
+        const list = res.data?.patients || [];
+        if (list.length > 0) {
+          const targetId = initialId && list.some((p: any) => p.record_id === initialId)
+            ? initialId
+            : list[0].record_id;
+          setSelectedId(targetId);
+          setPatientShap(list.find((p: any) => p.record_id === targetId) || list[0]);
+        }
+      })
+      .catch(() => showToast('Could not load SHAP explanations', 'var(--red)', 'bi-exclamation-triangle'))
+      .finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => {
+    if (!selectedId) return;
+    const cached = overview?.patients?.find((p: any) => p.record_id === selectedId);
+    if (cached) setPatientShap(cached);
+    doctorApi.getPatientShap(selectedId)
+      .then(res => setPatientShap(res.data))
+      .catch(() => {});
+  }, [selectedId]);
+
+  const maxGlobal = Math.max(...((overview?.global_importance || []).map((g: any) => g.mean_abs_shap) || [0.1]), 0.01);
+
+  return (
+    <AppLayout>
+      <div className="vc-page">
+        <div className="vc-page-header">
+          <div className="vc-ph-row">
+            <div>
+              <div className="vc-ph-title">SHAP Explainability Explorer</div>
+              <div className="vc-ph-sub">
+                Real per-patient feature attributions via {overview?.method || 'shap.TreeExplainer'} (XGBoost)
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              {selectedId && (
+                <button className="vc-btn vc-btn-teal vc-btn-sm" onClick={() => navigate(`/doctor/patient?id=${encodeURIComponent(selectedId)}`)}>
+                  <i className="bi-person-vcard" /> Open Patient Case
+                </button>
+              )}
+              <button className="vc-btn vc-btn-ghost vc-btn-sm" onClick={() => navigate('/doctor/queue')}>
+                <i className="bi-arrow-left" /> Queue
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {loading ? (
+          <div className="vc-card" style={{ padding: 40, textAlign: 'center', color: 'var(--text4)' }}>
+            Computing SHAP TreeExplainer attributions…
+          </div>
+        ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 18 }}>
+            {/* Global Queue Feature Importance */}
+            <div className="vc-card">
+              <div className="vc-sec-title"><i className="bi-bar-chart-fill" /> Global Mean |SHAP| Across Queue</div>
+              {(overview?.global_importance || []).length === 0 ? (
+                <div style={{ color: 'var(--text4)', fontSize: 13 }}>No completed records in queue yet.</div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  {overview.global_importance.map((g: any) => (
+                    <div key={g.feature} style={{ display: 'grid', gridTemplateColumns: '175px 1fr 64px', alignItems: 'center', gap: 10, fontSize: 12 }}>
+                      <span style={{ color: 'var(--text2)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{g.label}</span>
+                      <div style={{ height: 9, background: 'var(--bg3)', borderRadius: 99, overflow: 'hidden' }}>
+                        <div style={{ width: `${Math.max((g.mean_abs_shap / maxGlobal) * 100, 4)}%`, height: '100%', background: 'var(--purple)', borderRadius: 99 }} />
+                      </div>
+                      <span style={{ fontFamily: 'var(--mono)', fontWeight: 700, textAlign: 'right', color: 'var(--purple)' }}>
+                        {Number(g.mean_abs_shap).toFixed(3)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Patient-Specific Waterfall Attribution */}
+            <div className="vc-card">
+              <div className="vc-sec-title"><i className="bi-person-lines-fill" /> Patient-Level Feature Contributions</div>
+              <div className="vc-form-group" style={{ marginBottom: 14 }}>
+                <label>Select Screened Patient</label>
+                <select value={selectedId} onChange={e => setSelectedId(e.target.value)}>
+                  {(overview?.patients || []).map((p: any) => (
+                    <option key={p.record_id} value={p.record_id}>
+                      {p.patient_name} · {p.priority} ({p.tb_risk_score}% TB risk)
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {patientShap && (
+                <>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 12px', background: 'var(--bg3)', borderRadius: 8, marginBottom: 14, fontSize: 12 }}>
+                    <span>Risk: <strong>{patientShap.tb_risk_score ?? patientShap.risk_score}% ({patientShap.priority})</strong></span>
+                    <span style={{ fontFamily: 'var(--mono)', color: 'var(--text4)' }}>Base E[f(x)]: {patientShap.base_value}</span>
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+                    {(patientShap.contributions || []).map((c: any) => {
+                      const pos = c.shap_value >= 0;
+                      return (
+                        <div key={c.feature} style={{ display: 'grid', gridTemplateColumns: '175px 1fr 78px', alignItems: 'center', gap: 10, fontSize: 12 }}>
+                          <span style={{ color: 'var(--text2)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={`${c.label} (val=${c.value})`}>
+                            {c.label} {c.present ? '●' : '○'}
+                          </span>
+                          <div style={{ height: 9, background: 'var(--bg3)', borderRadius: 99, overflow: 'hidden' }}>
+                            <div style={{
+                              width: `${Math.min(Math.max(c.contribution_pct, 4), 100)}%`,
+                              height: '100%',
+                              background: pos ? 'var(--red)' : 'var(--green)',
+                              borderRadius: 99,
+                            }} />
+                          </div>
+                          <span style={{ fontFamily: 'var(--mono)', fontWeight: 700, textAlign: 'right', color: pos ? 'var(--red)' : 'var(--green)' }}>
+                            {pos ? `+${Number(c.shap_value).toFixed(3)}` : Number(c.shap_value).toFixed(3)}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </AppLayout>
+  );
 }

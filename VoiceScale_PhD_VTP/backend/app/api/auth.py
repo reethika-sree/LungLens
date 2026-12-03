@@ -1,5 +1,5 @@
 """
-VoiceCare PHC - Auth API (MongoDB)
+LungLens - Auth API (MongoDB)
 """
 import uuid
 from datetime import datetime, timedelta

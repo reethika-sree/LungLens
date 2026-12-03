@@ -1,5 +1,5 @@
 """
-VoiceCare PHC — TB Risk Model Training Script
+LungLens — TB Risk Model Training Script
 File: backend/ml/train_tb_model.py
 
 Run once to generate the model:
@@ -165,11 +165,18 @@ def train_model(df: pd.DataFrame):
         learning_rate=0.08,
         subsample=0.85,
         colsample_bytree=0.85,
-        scale_pos_weight=(y == 0).sum() / (y == 1).sum(),  # handle class imbalance
-        use_label_encoder=False,
+        scale_pos_weight=(y == 0).sum() / max((y == 1).sum(), 1),
         eval_metric="logloss",
         random_state=42,
     )
+
+    from sklearn.model_selection import StratifiedKFold, cross_val_score
+    cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
+    cv_auc = cross_val_score(model, scaler.fit_transform(X_train), y_train, cv=cv, scoring="roc_auc")
+    print(f"[CV] 5-Fold Stratified ROC-AUC (synthetic): {cv_auc.mean():.4f} ± {cv_auc.std():.4f}")
+    # Refit scaler strictly on X_train before final fit
+    X_train_s = scaler.fit_transform(X_train)
+    X_test_s  = scaler.transform(X_test)
 
     model.fit(
         X_train_s, y_train,
@@ -182,7 +189,8 @@ def train_model(df: pd.DataFrame):
     y_pred       = (y_pred_proba > 0.40).astype(int)
     auc          = roc_auc_score(y_test, y_pred_proba)
 
-    print(f"\n[EVAL] AUC-ROC: {auc:.4f}")
+    print(f"\n[EVAL] Synthetic Hold-Out ROC-AUC: {auc:.4f}")
+    print("[NOTE] Trained on synthetic WHO-criteria rule samples; prospective clinical calibration required prior to deployment.")
     print("[EVAL] Classification report:")
     print(classification_report(y_test, y_pred, target_names=["TB Negative", "TB Positive"]))
 
@@ -216,7 +224,7 @@ def save_artifacts(model, scaler):
 
 if __name__ == "__main__":
     print("=" * 60)
-    print("VoiceCare PHC — TB Risk XGBoost Model Training")
+    print("LungLens — TB Risk XGBoost Model Training")
     print("=" * 60)
 
     df = generate_synthetic_data(n=1200)
