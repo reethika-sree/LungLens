@@ -3,7 +3,7 @@
 
 **Technical Evaluation Report**  
 **Academic Year:** 2026  
-**Active Directory:** `LungLens/VoiceScale_PhD_VTP` *(workspace directory name kept for compatibility; original reference snapshot `VoiceCare-PHC-main` untouched)*  
+**Active Directory:** `LungLens/lunglens_code` *(original reference snapshot `VoiceCare-PHC-main` untouched)*  
 **Platform Identity:** **LungLens**
 
 ---
@@ -265,7 +265,7 @@ OVERALL REGRESSION STATUS: ALL 8 SUBSYSTEMS PASSED (100%)
 
 ### Option A: Start Frontend (React 18 + Vite)
 ```powershell
-cd VoiceScale_PhD_VTP\frontend
+cd lunglens_code\frontend
 npm run dev
 ```
 - Accessible at: `http://localhost:5000`
@@ -277,7 +277,7 @@ npm run dev
 
 ### Option B: Start Primary Backend (FastAPI)
 ```powershell
-cd VoiceScale_PhD_VTP\backend
+cd lunglens_code\backend
 .\venv\Scripts\activate
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
@@ -286,7 +286,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 
 ### Option C: Start L2 Diagnostic Portal
 ```powershell
-cd VoiceScale_PhD_VTP\L2-TbDetection\backend
+cd lunglens_code\L2-TbDetection\backend
 ..\..\backend\venv\Scripts\activate
 uvicorn app:app --host 0.0.0.0 --port 8001 --reload
 ```
@@ -299,7 +299,7 @@ uvicorn app:app --host 0.0.0.0 --port 8001 --reload
 | Evaluation Criteria | Implementation Status | Evidence / Verification Location |
 | :--- | :--- | :--- |
 | **Original Project Untouched** | **Verified** | External reference folder `VoiceCare-PHC-main` untouched |
-| **Independent LungLens Workspace** | **Verified** | Active codebase inside `VoiceScale_PhD_VTP` runs under **LungLens** branding |
+| **Independent LungLens Workspace** | **Verified** | Active codebase inside `lunglens_code` runs under **LungLens** branding |
 | **Multilingual NLP Extraction** | **Verified** | Telugu, Hindi, Tamil, Kannada, English in `asha_agent.py` |
 | **NLP Negation Detection** | **Verified** | Clause-level negation parsing; mixed sentences tested |
 | **Kannada Lexicon Coverage** | **Verified** | `ಜ್ವರ`, `ತೂಕ`, `ರಕ್ತ`, `ಕೆಮ್ಮು`, `ಉಸಿರಾಟ` verified |

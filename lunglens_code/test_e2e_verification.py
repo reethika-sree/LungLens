@@ -2,7 +2,7 @@ import os
 import sys
 import json
 
-backend_dir = os.path.abspath('backend') if os.path.exists('backend') else os.path.abspath('LungLens/VoiceScale_PhD_VTP/backend')
+backend_dir = os.path.abspath('backend') if os.path.exists('backend') else os.path.abspath(os.path.join(os.path.dirname(__file__), 'backend'))
 sys.path.insert(0, backend_dir)
 os.chdir(backend_dir)
 

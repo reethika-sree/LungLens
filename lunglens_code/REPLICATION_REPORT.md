@@ -3,7 +3,7 @@
 ## 1. Executive Summary
 - **Official Application Name:** **LungLens**
 - **Reference Snapshot:** External upstream `VoiceCare-PHC-main` (Status: **Untouched**).
-- **Active Project Directory:** `VoiceScale_PhD_VTP` (directory name retained for path compatibility; application branded as **LungLens**).
+- **Active Project Directory:** `lunglens_code` (application branded as **LungLens**).
 - **Domain:** AI-Powered Multilingual Voice & Clinical Tuberculosis (TB) Triage and Diagnostic Multimodal System for Primary Health Centres (PHCs).
 - **Evaluation Target:** Semester VTP Evaluation.
 
@@ -11,7 +11,7 @@
 
 ## 2. Directory Structure Replicated
 ```
-VoiceScale_PhD_VTP/
+lunglens_code/
 ├── backend/
 │   ├── app/
 │   │   ├── agents/
@@ -129,14 +129,14 @@ VoiceScale_PhD_VTP/
 
 ### A. Run Frontend (React 18 + Vite)
 ```bash
-cd VoiceScale_PhD_VTP/frontend
+cd lunglens_code/frontend
 npm run dev
 ```
 *Accessible at: `http://localhost:5000`*
 
 ### B. Run Primary Backend (FastAPI)
 ```bash
-cd VoiceScale_PhD_VTP/backend
+cd lunglens_code/backend
 venv\Scripts\activate
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
@@ -144,7 +144,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 
 ### C. Run L2 Secondary Diagnostic Service
 ```bash
-cd VoiceScale_PhD_VTP/L2-TbDetection/backend
+cd lunglens_code/L2-TbDetection/backend
 ..\..\backend\venv\Scripts\activate
 uvicorn main:app --host 0.0.0.0 --port 8001 --reload
 ```

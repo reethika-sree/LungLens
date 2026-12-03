@@ -3,8 +3,8 @@
 **Institution:** Indian Institute of Information Technology Sri City (IIIT Sri City)  
 **Academic Program:** B.Tech Computer Science & Engineering (BTP Final Evaluation)  
 **Project Title:** Voice-Based Tuberculosis Screening Using Machine Learning  
-**Project Folder:** `VoiceScale_PhD_VTP`  
-**Submission Folder:** `VoiceScale_BTP_Submission`  
+**Project Folder:** `lunglens_code`  
+**Submission Folder:** `lunglens_submission`  
 **Student Researchers:**
 - Aakash Reddy (Roll No: S20240010245, `aakashreddy.u24@iiits.in`)
 - Reethika Sree (Roll No: S20240010065, `reethikasree.e24@iiits.in`)
@@ -13,7 +13,7 @@
 
 ## 1. Executive Summary & Verification Matrix
 
-An exhaustive, independent technical audit was conducted on the authorized project repository `VoiceScale_PhD_VTP`. The system was verified across machine learning pipelines, natural language processing routines, full-stack API contracts, database persistence, and academic deliverables.
+An exhaustive, independent technical audit was conducted on the authorized project repository `lunglens_code`. The system was verified across machine learning pipelines, natural language processing routines, full-stack API contracts, database persistence, and academic deliverables.
 
 | Audit Dimension | Target Component | Verification Status | Quantitative / Functional Evidence |
 | :--- | :--- | :---: | :--- |
@@ -96,12 +96,12 @@ An automated audit of frontend API calls matched against backend route handlers 
 
 ---
 
-## 5. Deliverables Inventory in `VoiceScale_BTP_Submission`
+## 5. Deliverables Inventory in `lunglens_submission`
 
 All evaluation deliverables have been generated and verified in the submission directory:
 
 ```
-VoiceScale_BTP_Submission/
+lunglens_submission/
 ├── VoiceScale_BTP_Evaluation_Presentation.pptx  (26.6 KB - Direct edit of official template ppt_btp.pptx; 9 slides)
 ├── VoiceScale_BTP_Evaluation_Presentation.pdf   (976.6 KB - 16:9 widescreen 9-slide PDF with navigation chips)
 ├── VoiceScale_BTP_Project_Report.pdf            (492.1 KB - Strictly 6 pages A4, 11/12pt typography, all 9 sections)
@@ -122,7 +122,7 @@ VoiceScale_BTP_Submission/
 
 ## 6. Compliance with University & Faculty Guidelines
 
-1. **Strict Project Folder Boundary:** All audits, code executions, metric extractions, and evidence generations were performed exclusively within `VoiceScale_PhD_VTP`. The prohibited directory `VoiceCare-PHC-main` was never opened, inspected, read, or modified.
+1. **Strict Project Folder Boundary:** All audits, code executions, metric extractions, and evidence generations were performed exclusively within `lunglens_code`. The prohibited directory `VoiceCare-PHC-main` was never opened, inspected, read, or modified.
 2. **Official Faculty Presentation Template (`ppt_btp.pptx`):** Used as the direct XML base. All 9 slides strictly preserve shape geometry, navigation tracker chips (`1 2 3 4 5 6 7 8 9`), and timing chips. All sample helmet detection content was completely replaced with VoiceScale research content.
 3. **Project Report Page Count (5 to 6 Pages):** The generated PDF report is strictly **6 pages**, fulfilling the mandatory portal constraint.
 4. **Transparent Clinical Disclosures:** The system is clearly positioned as an assistive digital screening and risk-prioritization tool for ASHA workers and PHC medical officers. It does not claim autonomous clinical diagnostic authority.

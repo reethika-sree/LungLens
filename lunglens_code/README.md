@@ -147,7 +147,7 @@ graph TD
 ## Project Structure
 
 ```
-LungLens/ (active codebase under VoiceScale_PhD_VTP/)
+LungLens/ (active codebase under lunglens_code/)
 ├── frontend/                        # React 18 + Vite + TypeScript
 │   └── src/
 │       ├── api/client.ts            # Axios API client

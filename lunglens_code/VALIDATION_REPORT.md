@@ -3,7 +3,7 @@
 **Date of Audit:** November 18, 2026  
 **Audited Targets:**
 - Reference Provenance: Upstream `VoiceCare-PHC-main` (Status: **Untouched**, documented for provenance only)
-- Evaluation Target: **LungLens** (`VoiceScale_PhD_VTP` workspace directory preserved for path compatibility)
+- Evaluation Target: **LungLens** (`lunglens_code` workspace directory)
 **Audit Mode:** Strict Non-Destructive Deep Technical Audit (Zero code or model modifications)
 
 ---
@@ -269,4 +269,4 @@ The end-to-end integration architecture between L1 and L2 was verified:
 ---
 
 ### Conclusion for LungLens Evaluation:
-The **LungLens** project (`VoiceScale_PhD_VTP`) is self-contained and integrated across L1, L2, NLP, ML, and frontend-backend layers, with synthetic dataset limitations explicitly documented.
+The **LungLens** project (`lunglens_code`) is self-contained and integrated across L1, L2, NLP, ML, and frontend-backend layers, with synthetic dataset limitations explicitly documented.

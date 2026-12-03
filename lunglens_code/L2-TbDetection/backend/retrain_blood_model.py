@@ -12,7 +12,7 @@ This script replaces it with a fresh sklearn Pipeline (StandardScaler
 + XGBoost) trained on synthetic blood-marker data.
 
 Usage (run from the backend folder):
-    cd LungLens/VoiceScale_PhD_VTP/L2-TbDetection/backend
+    cd LungLens/lunglens_code/L2-TbDetection/backend
     python retrain_blood_model.py
 """
 
