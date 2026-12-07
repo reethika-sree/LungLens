@@ -264,8 +264,6 @@ python test_nlp_dialogue.py
 
 - **Technical Reports ([`lunglens_code/`](./lunglens_code/)):**
   - [`FINAL_PROJECT_REPORT.md`](./lunglens_code/FINAL_PROJECT_REPORT.md)
-  - [`REPLICATION_REPORT.md`](./lunglens_code/REPLICATION_REPORT.md)
-  - [`VALIDATION_REPORT.md`](./lunglens_code/VALIDATION_REPORT.md)
 - **BTP Submission Deliverables ([`lunglens_submission/`](./lunglens_submission/)):**
   - [`Technical_Verification_Summary.md`](./lunglens_submission/Technical_Verification_Summary.md)
   - [`Updated_Evaluation_Presentation.pptx`](./lunglens_submission/Updated_Evaluation_Presentation.pptx) & [`Updated_Evaluation_Presentation.mp4`](./lunglens_submission/Updated_Evaluation_Presentation.mp4)
